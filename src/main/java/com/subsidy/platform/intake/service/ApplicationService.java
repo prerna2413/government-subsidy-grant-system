@@ -1,0 +1,122 @@
+package com.subsidy.platform.intake.service;
+
+import com.subsidy.platform.intake.dto.ApplicationResponse;
+import com.subsidy.platform.intake.dto.CreateApplicationRequest;
+import com.subsidy.platform.intake.entity.Application;
+import com.subsidy.platform.intake.entity.ApplicationStatus;
+import com.subsidy.platform.intake.entity.Beneficiary;
+import com.subsidy.platform.intake.repository.ApplicationRepository;
+import com.subsidy.platform.intake.repository.BeneficiaryRepository;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+@Service
+public class ApplicationService {
+
+    private final ApplicationRepository repository;
+    private final BeneficiaryRepository beneficiaryRepository;
+    private final JdbcTemplate jdbcTemplate;
+
+    public ApplicationService(ApplicationRepository repository,
+                              BeneficiaryRepository beneficiaryRepository,
+                              JdbcTemplate jdbcTemplate) {
+        this.repository = repository;
+        this.beneficiaryRepository = beneficiaryRepository;
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    private record SchemeInfo(String status, int version, BigDecimal minGrant,
+                              BigDecimal maxGrant, LocalDate startDate, LocalDate endDate) {
+    }
+
+    @Transactional
+    public ApplicationResponse create(CreateApplicationRequest request) {
+        Beneficiary beneficiary = beneficiaryRepository.findById(request.beneficiaryId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Beneficiary not found: " + request.beneficiaryId()));
+
+        SchemeInfo scheme = findScheme(request.schemeId());
+
+        if (!"ACTIVE".equals(scheme.status())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Scheme is not open for applications (status: " + scheme.status() + ")");
+        }
+
+        LocalDate today = LocalDate.now();
+        if (today.isBefore(scheme.startDate()) || today.isAfter(scheme.endDate())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Scheme is outside its start and end dates");
+        }
+
+        if (request.amountRequested().compareTo(scheme.minGrant()) < 0
+                || request.amountRequested().compareTo(scheme.maxGrant()) > 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Amount must be between " + scheme.minGrant() + " and " + scheme.maxGrant());
+        }
+
+        if (repository.existsByBeneficiaryIdAndSchemeIdAndStatusNot(
+                request.beneficiaryId(), request.schemeId(), ApplicationStatus.REJECTED)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "This beneficiary already has an active application for this scheme");
+        }
+
+        Application a = new Application();
+        a.setApplicationNumber("APP-" + today.getYear() + "-"
+                + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+        a.setBeneficiaryId(beneficiary.getId());
+        a.setSchemeId(request.schemeId());
+        a.setSchemeVersion(scheme.version());
+        a.setDistrictId(beneficiary.getDistrictId());
+        a.setStatus(ApplicationStatus.SUBMITTED);
+        a.setAmountRequested(request.amountRequested());
+        a.setSubmittedAt(Instant.now());
+
+        try {
+            return ApplicationResponse.from(repository.saveAndFlush(a));
+        } catch (DataIntegrityViolationException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "This beneficiary already has an active application for this scheme");
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public List<ApplicationResponse> findAll() {
+        return repository.findAll().stream().map(ApplicationResponse::from).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public ApplicationResponse findById(Long id) {
+        return repository.findById(id)
+                .map(ApplicationResponse::from)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Application not found: " + id));
+    }
+
+    private SchemeInfo findScheme(Long schemeId) {
+        List<SchemeInfo> found = jdbcTemplate.query(
+                "SELECT status, current_version, min_grant_amount, max_grant_amount, "
+                        + "start_date, end_date FROM scheme WHERE id = ?",
+                (rs, rowNum) -> new SchemeInfo(
+                        rs.getString("status"),
+                        rs.getInt("current_version"),
+                        rs.getBigDecimal("min_grant_amount"),
+                        rs.getBigDecimal("max_grant_amount"),
+                        rs.getDate("start_date").toLocalDate(),
+                        rs.getDate("end_date").toLocalDate()),
+                schemeId);
+        if (found.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Scheme not found: " + schemeId);
+        }
+        return found.get(0);
+    }
+}
