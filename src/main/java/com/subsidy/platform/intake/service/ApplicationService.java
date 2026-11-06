@@ -79,6 +79,7 @@ public class ApplicationService {
         a.setDistrictId(beneficiary.getDistrictId());
         a.setStatus(ApplicationStatus.SUBMITTED);
         a.setAmountRequested(request.amountRequested());
+        a.setLandAreaAcres(request.landAreaAcres());
         a.setSubmittedAt(Instant.now());
 
         try {

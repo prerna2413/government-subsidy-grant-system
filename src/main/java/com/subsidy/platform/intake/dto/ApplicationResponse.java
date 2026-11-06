@@ -15,6 +15,7 @@ public record ApplicationResponse(
         Long districtId,
         ApplicationStatus status,
         BigDecimal amountRequested,
+        BigDecimal landAreaAcres,
         Instant submittedAt,
         Instant createdAt
 ) {
@@ -28,6 +29,7 @@ public record ApplicationResponse(
                 a.getDistrictId(),
                 a.getStatus(),
                 a.getAmountRequested(),
+                a.getLandAreaAcres(),
                 a.getSubmittedAt(),
                 a.getCreatedAt()
         );

@@ -34,6 +34,9 @@ public class Application {
     @Column(name = "amount_requested", nullable = false, precision = 14, scale = 2, updatable = false)
     private BigDecimal amountRequested;
 
+    @Column(name = "land_area_acres", precision = 8, scale = 2, updatable = false)
+    private BigDecimal landAreaAcres;
+
     @Column(name = "submitted_at")
     private Instant submittedAt;
 
@@ -76,6 +79,9 @@ public class Application {
 
     public BigDecimal getAmountRequested() { return amountRequested; }
     public void setAmountRequested(BigDecimal amountRequested) { this.amountRequested = amountRequested; }
+
+    public BigDecimal getLandAreaAcres() { return landAreaAcres; }
+    public void setLandAreaAcres(BigDecimal landAreaAcres) { this.landAreaAcres = landAreaAcres; }
 
     public Instant getSubmittedAt() { return submittedAt; }
     public void setSubmittedAt(Instant submittedAt) { this.submittedAt = submittedAt; }
