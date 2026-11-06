@@ -26,13 +26,16 @@ public class ApplicationService {
     private final ApplicationRepository repository;
     private final BeneficiaryRepository beneficiaryRepository;
     private final JdbcTemplate jdbcTemplate;
+    private final WorkflowService workflowService;
 
     public ApplicationService(ApplicationRepository repository,
                               BeneficiaryRepository beneficiaryRepository,
-                              JdbcTemplate jdbcTemplate) {
+                              JdbcTemplate jdbcTemplate,
+                              WorkflowService workflowService) {
         this.repository = repository;
         this.beneficiaryRepository = beneficiaryRepository;
         this.jdbcTemplate = jdbcTemplate;
+        this.workflowService = workflowService;
     }
 
     private record SchemeInfo(String status, int version, BigDecimal minGrant,
@@ -83,7 +86,10 @@ public class ApplicationService {
         a.setSubmittedAt(Instant.now());
 
         try {
-            return ApplicationResponse.from(repository.saveAndFlush(a));
+            Application saved = repository.saveAndFlush(a);
+            workflowService.record(saved.getId(), null, ApplicationStatus.SUBMITTED,
+                    null, "Application submitted");
+            return ApplicationResponse.from(saved);
         } catch (DataIntegrityViolationException e) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "This beneficiary already has an active application for this scheme");

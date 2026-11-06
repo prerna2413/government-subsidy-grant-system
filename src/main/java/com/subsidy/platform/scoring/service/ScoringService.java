@@ -5,12 +5,14 @@ import com.subsidy.platform.intake.entity.ApplicationStatus;
 import com.subsidy.platform.intake.entity.Beneficiary;
 import com.subsidy.platform.intake.repository.ApplicationRepository;
 import com.subsidy.platform.intake.repository.BeneficiaryRepository;
+import com.subsidy.platform.intake.service.WorkflowService;
 import com.subsidy.platform.scoring.dto.AssessmentResponse;
 import com.subsidy.platform.scoring.entity.AssessmentRouting;
 import com.subsidy.platform.scoring.entity.CriterionResult;
 import com.subsidy.platform.scoring.entity.EligibilityAssessment;
 import com.subsidy.platform.scoring.repository.CriterionResultRepository;
 import com.subsidy.platform.scoring.repository.EligibilityAssessmentRepository;
+import com.subsidy.platform.verification.service.VerificationService;
 import org.springframework.expression.EvaluationContext;
 import org.springframework.expression.ExpressionParser;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
@@ -37,18 +39,24 @@ public class ScoringService {
     private final EligibilityAssessmentRepository assessmentRepository;
     private final CriterionResultRepository resultRepository;
     private final JdbcTemplate jdbcTemplate;
+    private final WorkflowService workflowService;
+    private final VerificationService verificationService;
     private final ExpressionParser parser = new SpelExpressionParser();
 
     public ScoringService(ApplicationRepository applicationRepository,
                           BeneficiaryRepository beneficiaryRepository,
                           EligibilityAssessmentRepository assessmentRepository,
                           CriterionResultRepository resultRepository,
-                          JdbcTemplate jdbcTemplate) {
+                          JdbcTemplate jdbcTemplate,
+                          WorkflowService workflowService,
+                          VerificationService verificationService) {
         this.applicationRepository = applicationRepository;
         this.beneficiaryRepository = beneficiaryRepository;
         this.assessmentRepository = assessmentRepository;
         this.resultRepository = resultRepository;
         this.jdbcTemplate = jdbcTemplate;
+        this.workflowService = workflowService;
+        this.verificationService = verificationService;
     }
 
     private record Criterion(Long id, String name, String type, String rule, Integer maxPoints) {
@@ -137,11 +145,24 @@ public class ScoringService {
         }
         List<CriterionResult> savedResults = resultRepository.saveAll(results);
 
-        app.setStatus(knockoutPassed ? ApplicationStatus.ELIGIBILITY_SCORED : ApplicationStatus.REJECTED);
-        applicationRepository.save(app);
+        if (knockoutPassed) {
+            app.setStatus(ApplicationStatus.ELIGIBILITY_SCORED);
+            applicationRepository.save(app);
+            workflowService.record(app.getId(), ApplicationStatus.SUBMITTED,
+                    ApplicationStatus.ELIGIBILITY_SCORED, null,
+                    "Scored " + total + " - " + routing);
+            verificationService.routeToFieldVerification(app, routing);
+        } else {
+            app.setStatus(ApplicationStatus.REJECTED);
+            applicationRepository.save(app);
+            workflowService.record(app.getId(), ApplicationStatus.SUBMITTED,
+                    ApplicationStatus.REJECTED, null,
+                    "Auto-rejected: a knockout rule failed");
+        }
 
         return AssessmentResponse.from(assessment, savedResults);
     }
+
     @Transactional(readOnly = true)
     public AssessmentResponse findLatest(Long applicationId) {
         EligibilityAssessment a = assessmentRepository
