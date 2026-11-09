@@ -8,6 +8,7 @@ import com.subsidy.platform.intake.service.WorkflowService;
 import com.subsidy.platform.review.dto.CreateReviewRequest;
 import com.subsidy.platform.review.dto.ReviewResponse;
 import com.subsidy.platform.review.entity.ApprovalAction;
+import com.subsidy.platform.review.entity.ApprovalStage;
 import com.subsidy.platform.review.entity.ReviewDecision;
 import com.subsidy.platform.review.repository.ApprovalActionRepository;
 import org.springframework.http.HttpStatus;
@@ -72,7 +73,7 @@ public class ReviewService {
         }
 
         ApprovalAction saved = repository.save(
-                new ApprovalAction(applicationId, null, request.decision(), comment));
+                new ApprovalAction(applicationId, null, ApprovalStage.DISTRICT, request.decision(), comment));
 
         app.setStatus(newStatus);
         applicationRepository.save(app);

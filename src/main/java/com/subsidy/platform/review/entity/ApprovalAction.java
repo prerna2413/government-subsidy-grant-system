@@ -19,6 +19,10 @@ public class ApprovalAction {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10, updatable = false)
+    private ApprovalStage stage;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 10, updatable = false)
     private ReviewDecision decision;
 
     @Column(nullable = false, length = 500, updatable = false)
@@ -30,9 +34,11 @@ public class ApprovalAction {
     protected ApprovalAction() {
     }
 
-    public ApprovalAction(Long applicationId, Long officerId, ReviewDecision decision, String comment) {
+    public ApprovalAction(Long applicationId, Long officerId, ApprovalStage stage,
+                          ReviewDecision decision, String comment) {
         this.applicationId = applicationId;
         this.officerId = officerId;
+        this.stage = stage;
         this.decision = decision;
         this.comment = comment;
         this.decidedAt = Instant.now();
@@ -41,6 +47,7 @@ public class ApprovalAction {
     public Long getId() { return id; }
     public Long getApplicationId() { return applicationId; }
     public Long getOfficerId() { return officerId; }
+    public ApprovalStage getStage() { return stage; }
     public ReviewDecision getDecision() { return decision; }
     public String getComment() { return comment; }
     public Instant getDecidedAt() { return decidedAt; }
