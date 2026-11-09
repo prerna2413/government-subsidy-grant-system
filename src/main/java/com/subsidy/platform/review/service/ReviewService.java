@@ -1,5 +1,6 @@
 package com.subsidy.platform.review.service;
 
+import com.subsidy.platform.budget.service.BudgetService;
 import com.subsidy.platform.intake.entity.Application;
 import com.subsidy.platform.intake.entity.ApplicationStatus;
 import com.subsidy.platform.intake.repository.ApplicationRepository;
@@ -7,6 +8,7 @@ import com.subsidy.platform.intake.service.WorkflowService;
 import com.subsidy.platform.review.dto.CreateReviewRequest;
 import com.subsidy.platform.review.dto.ReviewResponse;
 import com.subsidy.platform.review.entity.ApprovalAction;
+import com.subsidy.platform.review.entity.ReviewDecision;
 import com.subsidy.platform.review.repository.ApprovalActionRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -21,13 +23,16 @@ public class ReviewService {
     private final ApprovalActionRepository repository;
     private final ApplicationRepository applicationRepository;
     private final WorkflowService workflowService;
+    private final BudgetService budgetService;
 
     public ReviewService(ApprovalActionRepository repository,
                          ApplicationRepository applicationRepository,
-                         WorkflowService workflowService) {
+                         WorkflowService workflowService,
+                         BudgetService budgetService) {
         this.repository = repository;
         this.applicationRepository = applicationRepository;
         this.workflowService = workflowService;
+        this.budgetService = budgetService;
     }
 
     @Transactional
@@ -41,22 +46,37 @@ public class ReviewService {
                     "Application is not waiting for district review (status: " + app.getStatus() + ")");
         }
 
-        ApplicationStatus newStatus = switch (request.decision()) {
-            case APPROVE -> ApplicationStatus.FINANCE_REVIEW;
-            case RETURN -> ApplicationStatus.RETURNED_FOR_CORRECTION;
-            case REJECT -> ApplicationStatus.REJECTED;
-        };
-
         String comment = request.comment().trim();
+        ApplicationStatus from = app.getStatus();
+        ApplicationStatus newStatus;
+        String historyNote;
+
+        if (request.decision() == ReviewDecision.APPROVE) {
+            boolean reserved = budgetService.reserve(
+                    app.getSchemeId(), app.getDistrictId(), app.getAmountRequested());
+            if (reserved) {
+                newStatus = ApplicationStatus.FINANCE_REVIEW;
+                historyNote = "District decision APPROVE: " + comment
+                        + " (budget reserved: " + app.getAmountRequested() + ")";
+            } else {
+                newStatus = ApplicationStatus.ON_HOLD;
+                historyNote = "District decision APPROVE: " + comment
+                        + " (district budget not available, placed ON HOLD)";
+            }
+        } else if (request.decision() == ReviewDecision.RETURN) {
+            newStatus = ApplicationStatus.RETURNED_FOR_CORRECTION;
+            historyNote = "District decision RETURN: " + comment;
+        } else {
+            newStatus = ApplicationStatus.REJECTED;
+            historyNote = "District decision REJECT: " + comment;
+        }
+
         ApprovalAction saved = repository.save(
                 new ApprovalAction(applicationId, null, request.decision(), comment));
 
-        ApplicationStatus from = app.getStatus();
         app.setStatus(newStatus);
         applicationRepository.save(app);
-
-        workflowService.record(applicationId, from, newStatus, null,
-                "District decision " + request.decision() + ": " + comment);
+        workflowService.record(applicationId, from, newStatus, null, historyNote);
 
         return ReviewResponse.from(saved, newStatus);
     }
