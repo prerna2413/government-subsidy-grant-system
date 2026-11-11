@@ -1,12 +1,15 @@
 package com.subsidy.platform.disbursement.service;
 
+import com.subsidy.platform.budget.service.BudgetService;
 import com.subsidy.platform.disbursement.dto.InstallmentResponse;
 import com.subsidy.platform.disbursement.entity.DisbursementInstallment;
 import com.subsidy.platform.disbursement.entity.InstallmentStatus;
 import com.subsidy.platform.disbursement.entity.ReleaseCondition;
 import com.subsidy.platform.disbursement.repository.DisbursementInstallmentRepository;
 import com.subsidy.platform.intake.entity.Application;
+import com.subsidy.platform.intake.entity.ApplicationStatus;
 import com.subsidy.platform.intake.repository.ApplicationRepository;
+import com.subsidy.platform.intake.service.WorkflowService;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -15,9 +18,12 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 @Service
 public class DisbursementService {
@@ -30,13 +36,19 @@ public class DisbursementService {
     private final DisbursementInstallmentRepository repository;
     private final ApplicationRepository applicationRepository;
     private final JdbcTemplate jdbc;
+    private final BudgetService budgetService;
+    private final WorkflowService workflowService;
 
     public DisbursementService(DisbursementInstallmentRepository repository,
                                ApplicationRepository applicationRepository,
-                               JdbcTemplate jdbc) {
+                               JdbcTemplate jdbc,
+                               BudgetService budgetService,
+                               WorkflowService workflowService) {
         this.repository = repository;
         this.applicationRepository = applicationRepository;
         this.jdbc = jdbc;
+        this.budgetService = budgetService;
+        this.workflowService = workflowService;
     }
 
     /** Builds the installment plan from the scheme's disbursement rules. Called when Finance approves. */
@@ -94,6 +106,41 @@ public class DisbursementService {
         return result;
     }
 
+    /** Pays one READY installment through the (mock) treasury. Committed -> Disbursed. */
+    @Transactional
+    public InstallmentResponse pay(Long installmentId) {
+        DisbursementInstallment inst = repository.findById(installmentId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Installment not found: " + installmentId));
+
+        if (inst.getStatus() != InstallmentStatus.READY) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Installment is not ready to be paid (status: " + inst.getStatus() + ")");
+        }
+
+        Application app = applicationRepository.findById(inst.getApplicationId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Application not found: " + inst.getApplicationId()));
+        if (app.getStatus() != ApplicationStatus.APPROVED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Application is not approved (status: " + app.getStatus() + ")");
+        }
+
+        budgetService.disburse(app.getSchemeId(), app.getDistrictId(), inst.getAmount());
+
+        String reference = mockTreasuryReference();
+        inst.setStatus(InstallmentStatus.PAID);
+        inst.setPaidAt(Instant.now());
+        inst.setPaymentReference(reference);
+        repository.save(inst);
+
+        workflowService.record(app.getId(), app.getStatus(), app.getStatus(), null,
+                "Installment " + inst.getInstallmentNo() + " paid: " + inst.getAmount()
+                        + " (treasury ref " + reference + ")");
+
+        return InstallmentResponse.from(inst);
+    }
+
     @Transactional(readOnly = true)
     public List<InstallmentResponse> list(Long applicationId) {
         if (!applicationRepository.existsById(applicationId)) {
@@ -102,5 +149,11 @@ public class DisbursementService {
         }
         return repository.findByApplicationIdOrderByInstallmentNoAsc(applicationId)
                 .stream().map(InstallmentResponse::from).toList();
+    }
+
+    /** Stands in for the real treasury API until we integrate one. */
+    private String mockTreasuryReference() {
+        return "TRSY-" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "-"
+                + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
     }
 }

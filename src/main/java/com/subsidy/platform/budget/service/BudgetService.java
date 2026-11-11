@@ -122,4 +122,17 @@ public class BudgetService {
                         + "updated_at = now() WHERE scheme_id = ? AND district_id = ?",
                 amount, amount, schemeId, districtId);
     }
+
+    /** Committed -> Disbursed (an installment is paid). Locks the district row. */
+    @Transactional
+    public void disburse(Long schemeId, Long districtId, BigDecimal amount) {
+        List<BudgetResponse> rows = jdbc.query(SELECT_ROW + " FOR UPDATE", MAPPER, schemeId, districtId);
+        if (rows.isEmpty() || rows.get(0).committed().compareTo(amount) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "This amount is not committed for the district, so it cannot be paid");
+        }
+        jdbc.update("UPDATE regional_budget SET committed = committed - ?, disbursed = disbursed + ?, "
+                        + "updated_at = now() WHERE scheme_id = ? AND district_id = ?",
+                amount, amount, schemeId, districtId);
+    }
 }
