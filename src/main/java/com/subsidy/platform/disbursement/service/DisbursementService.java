@@ -29,6 +29,7 @@ import java.util.UUID;
 public class DisbursementService {
 
     private static final BigDecimal HUNDRED = new BigDecimal("100");
+    private static final int PROOF_DEADLINE_DAYS = 30;
 
     private record Rule(int installmentNo, BigDecimal percentage, ReleaseCondition condition) {
     }
@@ -133,6 +134,16 @@ public class DisbursementService {
         inst.setPaidAt(Instant.now());
         inst.setPaymentReference(reference);
         repository.save(inst);
+
+        // The next installment's proof deadline starts now
+        int nextNo = inst.getInstallmentNo() + 1;
+        repository.findByApplicationIdOrderByInstallmentNoAsc(app.getId()).stream()
+                .filter(n -> n.getInstallmentNo() == nextNo && n.getDueDate() == null)
+                .findFirst()
+                .ifPresent(next -> {
+                    next.setDueDate(LocalDate.now().plusDays(PROOF_DEADLINE_DAYS));
+                    repository.save(next);
+                });
 
         workflowService.record(app.getId(), app.getStatus(), app.getStatus(), null,
                 "Installment " + inst.getInstallmentNo() + " paid: " + inst.getAmount()
