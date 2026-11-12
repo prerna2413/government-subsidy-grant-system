@@ -15,6 +15,7 @@ import com.subsidy.platform.intake.entity.Application;
 import com.subsidy.platform.intake.entity.ApplicationStatus;
 import com.subsidy.platform.intake.repository.ApplicationRepository;
 import com.subsidy.platform.intake.service.WorkflowService;
+import com.subsidy.platform.security.CurrentUser;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,21 +32,26 @@ public class ComplianceService {
     private final DisbursementInstallmentRepository installmentRepository;
     private final ApplicationRepository applicationRepository;
     private final WorkflowService workflowService;
+    private final CurrentUser currentUser;
 
     public ComplianceService(ComplianceSubmissionRepository repository,
                              DisbursementInstallmentRepository installmentRepository,
                              ApplicationRepository applicationRepository,
-                             WorkflowService workflowService) {
+                             WorkflowService workflowService,
+                             CurrentUser currentUser) {
         this.repository = repository;
         this.installmentRepository = installmentRepository;
         this.applicationRepository = applicationRepository;
         this.workflowService = workflowService;
+        this.currentUser = currentUser;
     }
 
     /** Beneficiary sends proof for an installment that is waiting for it. */
     @Transactional
     public SubmissionResponse submit(Long installmentId, SubmitProofRequest request) {
         DisbursementInstallment inst = findInstallment(installmentId);
+        Application app = findApplication(inst.getApplicationId());
+        currentUser.checkDistrict(app.getDistrictId());
 
         if (inst.getReleaseCondition() == ReleaseCondition.ON_APPROVAL) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -55,8 +61,6 @@ public class ComplianceService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Proof can only be sent for a PLANNED or SUSPENDED installment (status: " + inst.getStatus() + ")");
         }
-
-        Application app = findApplication(inst.getApplicationId());
         if (app.getStatus() != ApplicationStatus.APPROVED) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Application is not approved (status: " + app.getStatus() + ")");
@@ -92,19 +96,22 @@ public class ComplianceService {
         ComplianceSubmission sub = repository.findById(submissionId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Submission not found: " + submissionId));
+
+        Application app = findApplication(sub.getApplicationId());
+        currentUser.checkDistrict(app.getDistrictId());
+
         if (sub.getStatus() != SubmissionStatus.SUBMITTED) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Submission was already reviewed (status: " + sub.getStatus() + ")");
         }
 
         DisbursementInstallment inst = findInstallment(sub.getInstallmentId());
-        Application app = findApplication(sub.getApplicationId());
         String comment = request.comment().trim();
         String note;
 
         if (request.accepted()) {
             boolean wasSuspended = inst.getStatus() == InstallmentStatus.SUSPENDED;
-            sub.review(SubmissionStatus.VERIFIED, null, comment);
+            sub.review(SubmissionStatus.VERIFIED, currentUser.id(), comment);
             inst.setStatus(InstallmentStatus.READY);
             inst.setDueDate(LocalDate.now());
             installmentRepository.save(inst);
@@ -112,7 +119,7 @@ public class ComplianceService {
                     + (wasSuspended ? " (was SUSPENDED, reinstated by officer)" : "")
                     + " - installment now READY";
         } else {
-            sub.review(SubmissionStatus.REJECTED, null, comment);
+            sub.review(SubmissionStatus.REJECTED, currentUser.id(), comment);
             note = "Proof REJECTED for installment " + inst.getInstallmentNo() + ": " + comment;
         }
         repository.save(sub);
@@ -147,10 +154,8 @@ public class ComplianceService {
 
     @Transactional(readOnly = true)
     public List<SubmissionResponse> list(Long applicationId) {
-        if (!applicationRepository.existsById(applicationId)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND,
-                    "Application not found: " + applicationId);
-        }
+        Application app = findApplication(applicationId);
+        currentUser.checkDistrict(app.getDistrictId());
         return repository.findByApplicationIdOrderBySubmittedAtAscIdAsc(applicationId)
                 .stream().map(SubmissionResponse::from).toList();
     }

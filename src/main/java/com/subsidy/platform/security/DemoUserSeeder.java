@@ -31,6 +31,7 @@ public class DemoUserSeeder implements CommandLineRunner {
         seed("field1", "Field Officer One", "field1@demo.gov.in", 1L, "FIELD_OFFICER");
         seed("district1", "District Officer One", "district1@demo.gov.in", 1L, "DISTRICT_OFFICER");
         seed("finance1", "Finance Approver One", "finance1@demo.gov.in", 1L, "FINANCE_APPROVER");
+        seed("district2", "District Officer Two", "district2@demo.gov.in", 2L, "DISTRICT_OFFICER");
     }
 
     private void seed(String username, String fullName, String email, Long districtId, String role) {

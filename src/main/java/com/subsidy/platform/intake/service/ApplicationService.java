@@ -7,6 +7,7 @@ import com.subsidy.platform.intake.entity.ApplicationStatus;
 import com.subsidy.platform.intake.entity.Beneficiary;
 import com.subsidy.platform.intake.repository.ApplicationRepository;
 import com.subsidy.platform.intake.repository.BeneficiaryRepository;
+import com.subsidy.platform.security.CurrentUser;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,6 +18,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
@@ -27,15 +29,18 @@ public class ApplicationService {
     private final BeneficiaryRepository beneficiaryRepository;
     private final JdbcTemplate jdbcTemplate;
     private final WorkflowService workflowService;
+    private final CurrentUser currentUser;
 
     public ApplicationService(ApplicationRepository repository,
                               BeneficiaryRepository beneficiaryRepository,
                               JdbcTemplate jdbcTemplate,
-                              WorkflowService workflowService) {
+                              WorkflowService workflowService,
+                              CurrentUser currentUser) {
         this.repository = repository;
         this.beneficiaryRepository = beneficiaryRepository;
         this.jdbcTemplate = jdbcTemplate;
         this.workflowService = workflowService;
+        this.currentUser = currentUser;
     }
 
     private record SchemeInfo(String status, int version, BigDecimal minGrant,
@@ -47,6 +52,8 @@ public class ApplicationService {
         Beneficiary beneficiary = beneficiaryRepository.findById(request.beneficiaryId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Beneficiary not found: " + request.beneficiaryId()));
+
+        currentUser.checkDistrict(beneficiary.getDistrictId());
 
         SchemeInfo scheme = findScheme(request.schemeId());
 
@@ -96,17 +103,24 @@ public class ApplicationService {
         }
     }
 
+    /** District users see only their district; state-level users see everything. */
     @Transactional(readOnly = true)
     public List<ApplicationResponse> findAll() {
-        return repository.findAll().stream().map(ApplicationResponse::from).toList();
+        Long myDistrict = currentUser.districtId();
+        return repository.findAll().stream()
+                .filter(a -> myDistrict == null || myDistrict.equals(a.getDistrictId()))
+                .sorted(Comparator.comparing(Application::getId))
+                .map(ApplicationResponse::from)
+                .toList();
     }
 
     @Transactional(readOnly = true)
     public ApplicationResponse findById(Long id) {
-        return repository.findById(id)
-                .map(ApplicationResponse::from)
+        Application app = repository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Application not found: " + id));
+        currentUser.checkDistrict(app.getDistrictId());
+        return ApplicationResponse.from(app);
     }
 
     private SchemeInfo findScheme(Long schemeId) {

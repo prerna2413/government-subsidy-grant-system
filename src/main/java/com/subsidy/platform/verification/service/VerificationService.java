@@ -5,6 +5,7 @@ import com.subsidy.platform.intake.entity.ApplicationStatus;
 import com.subsidy.platform.intake.repository.ApplicationRepository;
 import com.subsidy.platform.intake.service.WorkflowService;
 import com.subsidy.platform.scoring.entity.AssessmentRouting;
+import com.subsidy.platform.security.CurrentUser;
 import com.subsidy.platform.verification.dto.CreateVerificationReportRequest;
 import com.subsidy.platform.verification.dto.VerificationReportResponse;
 import com.subsidy.platform.verification.dto.VerificationTaskResponse;
@@ -32,15 +33,18 @@ public class VerificationService {
     private final VerificationReportRepository reportRepository;
     private final ApplicationRepository applicationRepository;
     private final WorkflowService workflowService;
+    private final CurrentUser currentUser;
 
     public VerificationService(VerificationTaskRepository taskRepository,
                                VerificationReportRepository reportRepository,
                                ApplicationRepository applicationRepository,
-                               WorkflowService workflowService) {
+                               WorkflowService workflowService,
+                               CurrentUser currentUser) {
         this.taskRepository = taskRepository;
         this.reportRepository = reportRepository;
         this.applicationRepository = applicationRepository;
         this.workflowService = workflowService;
+        this.currentUser = currentUser;
     }
 
     @Transactional
@@ -59,10 +63,14 @@ public class VerificationService {
                 "Field visit task created (" + priority + " priority)");
     }
 
+    /** Field officers see only tasks in their own district. */
     @Transactional(readOnly = true)
     public List<VerificationTaskResponse> listTasks(TaskStatus status) {
-        return taskRepository.findByStatusOrderByDueDate(status)
-                .stream().map(VerificationTaskResponse::from).toList();
+        Long myDistrict = currentUser.districtId();
+        return taskRepository.findByStatusOrderByDueDate(status).stream()
+                .filter(t -> myDistrict == null || myDistrict.equals(t.getDistrictId()))
+                .map(VerificationTaskResponse::from)
+                .toList();
     }
 
     @Transactional
@@ -70,6 +78,8 @@ public class VerificationService {
         VerificationTask task = taskRepository.findById(taskId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Verification task not found: " + taskId));
+
+        currentUser.checkDistrict(task.getDistrictId());
 
         if (task.getStatus() != TaskStatus.PENDING) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -90,12 +100,13 @@ public class VerificationService {
                 && request.verifiedLandAcres().compareTo(app.getLandAreaAcres()) != 0;
         boolean contradicts = request.contradictsClaim() || landMismatch;
 
+        Long officerId = currentUser.id();
         VerificationReport report = reportRepository.save(new VerificationReport(
-                task.getId(), app.getId(), null,
+                task.getId(), app.getId(), officerId,
                 request.gpsLatitude(), request.gpsLongitude(),
                 request.verifiedLandAcres(), request.findings().trim(), contradicts));
 
-        task.markCompleted(null);
+        task.markCompleted(officerId);
         taskRepository.save(task);
 
         app.setStatus(ApplicationStatus.DISTRICT_REVIEW);
@@ -112,13 +123,14 @@ public class VerificationService {
 
     @Transactional(readOnly = true)
     public VerificationReportResponse findReport(Long applicationId) {
+        Application app = applicationRepository.findById(applicationId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Application not found: " + applicationId));
+        currentUser.checkDistrict(app.getDistrictId());
         VerificationReport report = reportRepository
                 .findFirstByApplicationIdOrderBySubmittedAtDesc(applicationId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "No field report found for application: " + applicationId));
-        Application app = applicationRepository.findById(applicationId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
-                        "Application not found: " + applicationId));
         return VerificationReportResponse.from(report, app.getLandAreaAcres());
     }
 }

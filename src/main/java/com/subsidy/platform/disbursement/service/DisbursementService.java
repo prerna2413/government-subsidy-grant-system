@@ -10,6 +10,7 @@ import com.subsidy.platform.intake.entity.Application;
 import com.subsidy.platform.intake.entity.ApplicationStatus;
 import com.subsidy.platform.intake.repository.ApplicationRepository;
 import com.subsidy.platform.intake.service.WorkflowService;
+import com.subsidy.platform.security.CurrentUser;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -39,17 +40,20 @@ public class DisbursementService {
     private final JdbcTemplate jdbc;
     private final BudgetService budgetService;
     private final WorkflowService workflowService;
+    private final CurrentUser currentUser;
 
     public DisbursementService(DisbursementInstallmentRepository repository,
                                ApplicationRepository applicationRepository,
                                JdbcTemplate jdbc,
                                BudgetService budgetService,
-                               WorkflowService workflowService) {
+                               WorkflowService workflowService,
+                               CurrentUser currentUser) {
         this.repository = repository;
         this.applicationRepository = applicationRepository;
         this.jdbc = jdbc;
         this.budgetService = budgetService;
         this.workflowService = workflowService;
+        this.currentUser = currentUser;
     }
 
     /** Builds the installment plan from the scheme's disbursement rules. Called when Finance approves. */
@@ -114,14 +118,15 @@ public class DisbursementService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Installment not found: " + installmentId));
 
+        Application app = applicationRepository.findById(inst.getApplicationId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Application not found: " + inst.getApplicationId()));
+        currentUser.checkDistrict(app.getDistrictId());
+
         if (inst.getStatus() != InstallmentStatus.READY) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Installment is not ready to be paid (status: " + inst.getStatus() + ")");
         }
-
-        Application app = applicationRepository.findById(inst.getApplicationId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
-                        "Application not found: " + inst.getApplicationId()));
         if (app.getStatus() != ApplicationStatus.APPROVED) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Application is not approved (status: " + app.getStatus() + ")");
@@ -154,10 +159,10 @@ public class DisbursementService {
 
     @Transactional(readOnly = true)
     public List<InstallmentResponse> list(Long applicationId) {
-        if (!applicationRepository.existsById(applicationId)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND,
-                    "Application not found: " + applicationId);
-        }
+        Application app = applicationRepository.findById(applicationId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Application not found: " + applicationId));
+        currentUser.checkDistrict(app.getDistrictId());
         return repository.findByApplicationIdOrderByInstallmentNoAsc(applicationId)
                 .stream().map(InstallmentResponse::from).toList();
     }
