@@ -11,6 +11,7 @@ import com.subsidy.platform.review.entity.ApprovalAction;
 import com.subsidy.platform.review.entity.ApprovalStage;
 import com.subsidy.platform.review.entity.ReviewDecision;
 import com.subsidy.platform.review.repository.ApprovalActionRepository;
+import com.subsidy.platform.security.CurrentUser;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,15 +26,18 @@ public class ReviewService {
     private final ApplicationRepository applicationRepository;
     private final WorkflowService workflowService;
     private final BudgetService budgetService;
+    private final CurrentUser currentUser;
 
     public ReviewService(ApprovalActionRepository repository,
                          ApplicationRepository applicationRepository,
                          WorkflowService workflowService,
-                         BudgetService budgetService) {
+                         BudgetService budgetService,
+                         CurrentUser currentUser) {
         this.repository = repository;
         this.applicationRepository = applicationRepository;
         this.workflowService = workflowService;
         this.budgetService = budgetService;
+        this.currentUser = currentUser;
     }
 
     @Transactional
@@ -41,6 +45,8 @@ public class ReviewService {
         Application app = applicationRepository.findById(applicationId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Application not found: " + applicationId));
+
+        currentUser.checkDistrict(app.getDistrictId());
 
         if (app.getStatus() != ApplicationStatus.DISTRICT_REVIEW) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -72,8 +78,8 @@ public class ReviewService {
             historyNote = "District decision REJECT: " + comment;
         }
 
-        ApprovalAction saved = repository.save(
-                new ApprovalAction(applicationId, null, ApprovalStage.DISTRICT, request.decision(), comment));
+        ApprovalAction saved = repository.save(new ApprovalAction(applicationId, currentUser.id(),
+                ApprovalStage.DISTRICT, request.decision(), comment));
 
         app.setStatus(newStatus);
         applicationRepository.save(app);
@@ -87,6 +93,7 @@ public class ReviewService {
         Application app = applicationRepository.findById(applicationId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Application not found: " + applicationId));
+        currentUser.checkDistrict(app.getDistrictId());
         return repository.findByApplicationIdOrderByDecidedAtAscIdAsc(applicationId)
                 .stream().map(a -> ReviewResponse.from(a, app.getStatus())).toList();
     }

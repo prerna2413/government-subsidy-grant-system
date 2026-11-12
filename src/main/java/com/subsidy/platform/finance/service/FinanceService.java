@@ -13,6 +13,7 @@ import com.subsidy.platform.review.entity.ApprovalAction;
 import com.subsidy.platform.review.entity.ApprovalStage;
 import com.subsidy.platform.review.entity.ReviewDecision;
 import com.subsidy.platform.review.repository.ApprovalActionRepository;
+import com.subsidy.platform.security.CurrentUser;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,17 +29,20 @@ public class FinanceService {
     private final WorkflowService workflowService;
     private final BudgetService budgetService;
     private final DisbursementService disbursementService;
+    private final CurrentUser currentUser;
 
     public FinanceService(ApplicationRepository applicationRepository,
                           ApprovalActionRepository approvalActionRepository,
                           WorkflowService workflowService,
                           BudgetService budgetService,
-                          DisbursementService disbursementService) {
+                          DisbursementService disbursementService,
+                          CurrentUser currentUser) {
         this.applicationRepository = applicationRepository;
         this.approvalActionRepository = approvalActionRepository;
         this.workflowService = workflowService;
         this.budgetService = budgetService;
         this.disbursementService = disbursementService;
+        this.currentUser = currentUser;
     }
 
     @Transactional
@@ -46,6 +50,8 @@ public class FinanceService {
         Application app = applicationRepository.findById(applicationId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Application not found: " + applicationId));
+
+        currentUser.checkDistrict(app.getDistrictId());
 
         if (app.getStatus() != ApplicationStatus.FINANCE_REVIEW) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -55,6 +61,17 @@ public class FinanceService {
         if (request.decision() == ReviewDecision.RETURN) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Finance can only APPROVE or REJECT");
+        }
+
+        // Separation of duties: the district approver cannot also release the money
+        Long me = currentUser.id();
+        boolean iApprovedAtDistrict = me != null && approvalActionRepository
+                .findByApplicationIdOrderByDecidedAtAscIdAsc(applicationId).stream()
+                .anyMatch(a -> a.getStage() == ApprovalStage.DISTRICT && me.equals(a.getOfficerId()));
+        if (iApprovedAtDistrict) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Separation of duties: you reviewed this application at district level, "
+                            + "so you cannot also sign off at finance level");
         }
 
         String comment = request.comment().trim();
@@ -79,8 +96,8 @@ public class FinanceService {
                     + " (reserved budget released: " + app.getAmountRequested() + ")";
         }
 
-        ApprovalAction saved = approvalActionRepository.save(
-                new ApprovalAction(applicationId, null, ApprovalStage.FINANCE, request.decision(), comment));
+        ApprovalAction saved = approvalActionRepository.save(new ApprovalAction(applicationId,
+                me, ApprovalStage.FINANCE, request.decision(), comment));
 
         app.setStatus(newStatus);
         applicationRepository.save(app);
