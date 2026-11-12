@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Subsidy &amp; Grant Disbursement Tracking System</title>
+    <meta name="description" content="Track beneficiary applications, multi-level verification, staged disbursement and fund utilisation.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to main content</a>
+
+<!-- Government strip with accessibility tools (GIGW) -->
+<div class="gov-strip">
+    <div class="wrap">
+        <div class="left">
+            <span class="demo-flag">DEMO</span>
+            <span>Training and evaluation build. Not an official Government website.</span>
+        </div>
+        <div class="a11y" aria-label="Accessibility options">
+            <a href="#main">Skip to main content</a>
+            <span class="sep" aria-hidden="true"></span>
+            <button type="button" data-fs="sm" aria-label="Decrease text size">A-</button>
+            <button type="button" data-fs="md" aria-label="Normal text size" aria-pressed="true">A</button>
+            <button type="button" data-fs="lg" aria-label="Increase text size">A+</button>
+            <span class="sep" aria-hidden="true"></span>
+            <button type="button" id="contrast" aria-pressed="false">High contrast</button>
+        </div>
+    </div>
+</div>
+
+<header class="site-header">
+    <div class="wrap">
+        <div class="identity">
+            <div class="emblem" aria-hidden="true">₹</div>
+            <div class="titles">
+                <span class="hi" lang="hi">सब्सिडी एवं अनुदान वितरण ट्रैकिंग प्रणाली</span>
+                <span class="en">Subsidy &amp; Grant Disbursement Tracking System</span>
+                <span class="dept">Department of Agriculture and Farmers Welfare (Demo)</span>
+            </div>
+        </div>
+        <div id="user-card" class="user-card" hidden>
+            <div class="avatar" id="user-initials" aria-hidden="true"></div>
+            <div class="meta">
+                <span class="name" id="user-name"></span>
+                <span class="role" id="user-role"></span>
+            </div>
+            <button id="sign-out" class="btn sm" type="button">Sign out</button>
+        </div>
+    </div>
+</header>
+<div class="tricolour" aria-hidden="true"></div>
+
+<nav id="mainnav" class="mainnav" aria-label="Main menu" hidden>
+    <div class="wrap" id="nav-items"></div>
+</nav>
+
+<main id="main" class="page" tabindex="-1">
+    <div class="wrap" id="view"></div>
+</main>
+
+<footer class="site-footer">
+    <div class="wrap cols">
+        <div>
+            <h3>About this system</h3>
+            <p>Tracks every subsidy application from submission to the last instalment, with scoring, field verification, two-level approval and a full audit trail.</p>
+        </div>
+        <div>
+            <h3>Help</h3>
+            <p>For login or access problems, contact your District Agriculture Office.</p>
+            <p>Office hours: Monday to Friday, 10:00 to 17:30</p>
+        </div>
+        <div>
+            <h3>Policies</h3>
+            <p>Personal data is masked. National ID numbers are stored only as a one-way hash.</p>
+            <p>All actions are recorded and cannot be edited or deleted.</p>
+        </div>
+    </div>
+    <div class="bottom">
+        <div class="wrap">
+            <span>Student project built with Java 26, Spring Boot 4 and PostgreSQL. Not affiliated with any Government department.</span>
+            <span id="footer-updated"></span>
+        </div>
+    </div>
+</footer>
+
+<div id="modal-root"></div>
+<div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+
+<script src="/js/app.js"></script>
+</body>
+</html>
