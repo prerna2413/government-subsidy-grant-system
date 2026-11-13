@@ -26,6 +26,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // Public
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/public/track").permitAll() // Public: citizen tracking
 
                         // Intake
                         .requestMatchers(HttpMethod.POST, "/api/beneficiaries").hasAnyRole(FIELD, DISTRICT, ADMIN, BENEFICIARY)

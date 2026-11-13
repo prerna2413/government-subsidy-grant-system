@@ -50,23 +50,27 @@ const ROUTING = {
 
 const NAV = {
     ADMINISTRATOR: [
+        ['home', 'Home', 'home'],
         ['dashboard', 'Dashboard', 'chart'],
         ['applications', 'Applications', 'file'],
         ['register', 'New registration', 'plus'],
     ],
     FINANCE_APPROVER: [
+        ['home', 'Home', 'home'],
         ['finance', 'Pending sanction', 'inbox'],
         ['payments', 'Release payments', 'wallet'],
         ['applications', 'Applications', 'file'],
         ['dashboard', 'Dashboard', 'chart'],
     ],
     DISTRICT_OFFICER: [
+        ['home', 'Home', 'home'],
         ['review', 'Work queue', 'inbox'],
         ['applications', 'Applications', 'file'],
         ['register', 'New registration', 'plus'],
         ['dashboard', 'Dashboard', 'chart'],
     ],
     FIELD_OFFICER: [
+        ['home', 'Home', 'home'],
         ['visits', 'Field visits', 'pin'],
         ['applications', 'Applications', 'file'],
         ['register', 'New registration', 'plus'],
@@ -114,6 +118,9 @@ const ICONS = {
     pause: '<rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/>',
     x: '<path d="M6 6l12 12M18 6L6 18"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+    bell: '<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+    megaphone: '<path d="M3 11v3a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/>',
+    sprout: '<path d="M12 21v-9"/><path d="M12 12C12 8 9 5 4 5c0 4 3 7 8 7z"/><path d="M12 10c0-3 2.5-6 8-6 0 4-3 6-8 6z"/>',
 };
 const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
 
@@ -124,6 +131,13 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const INR = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 const money = (v) => (v == null ? '—' : INR.format(Number(v)));
+const lakh = (v) => {
+    if (v == null) return '—';
+    const n = Number(v);
+    if (Math.abs(n) >= 1e7) return `₹${(n / 1e7).toFixed(2).replace(/\.?0+$/, '')} Cr`;
+    if (Math.abs(n) >= 1e5) return `₹${(n / 1e5).toFixed(2).replace(/\.?0+$/, '')} Lakh`;
+    return INR.format(n);
+};
 const date = (v) => (v ? new Date(v).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
 const dateTime = (v) => (v ? new Date(v).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
 const chip = (s) => { const [label, tone] = STATUS[s] || [s, 'neutral']; return `<span class="chip ${tone}">${esc(label)}</span>`; };
@@ -150,23 +164,22 @@ function pageTitle(title, sub, tools = '') {
 }
 
 function crumbs(items) {
-    const home = navItems()[0];
-    const all = [[home[0], 'Home'], ...items];
+    const all = [['home', 'Home'], ...items];
     return `<nav aria-label="Breadcrumb"><ol class="breadcrumb">${all.map(([view, label], i) => (i === all.length - 1
         ? `<li><span aria-current="page">${esc(label)}</span></li>`
         : `<li><button type="button" data-go="${view}">${esc(label)}</button></li>`)).join('')}</ol></nav>`;
 }
 
 function kpi({ ic = 'info', label, value, foot = '', tone = '' }) {
-    const glyph = ic === 'rupee' ? '<strong style="font-size:1.2rem">₹</strong>' : icon(ic);
-    return `<div class="kpi ${tone}"><div class="ic">${glyph}</div>
-    <div class="label">${esc(label)}</div><div class="value">${value}</div>
-    ${foot ? `<div class="foot">${foot}</div>` : ''}</div>`;
+    const glyph = ic === 'rupee' ? '₹' : icon(ic);
+    return `<div class="stat ${tone}"><span class="ic">${glyph}</span>
+    <div><div class="value">${value}</div><div class="label">${esc(label)}</div>
+    ${foot ? `<div class="foot">${foot}</div>` : ''}</div></div>`;
 }
 
 function card(title, body, { count = null, tools = '', ic = '' } = {}) {
     return `<section class="card">
-    <div class="card-head"><h2>${ic ? icon(ic) : ''}${esc(title)}${count != null ? ` <span class="count">${count}</span>` : ''}</h2>${tools}</div>
+    <div class="card-head"><div class="title"><h2>${ic ? icon(ic) : ''}${esc(title)}${count != null ? ` <span class="count">${count}</span>` : ''}</h2></div>${tools}</div>
     ${body}
   </section>`;
 }
@@ -270,6 +283,8 @@ function signOut(message) {
     sessionStorage.removeItem(SESSION_KEY);
     $('#user-card').hidden = true;
     $('#mainnav').hidden = true;
+    toggleBell(false);
+    S.notifs = [];
     renderLogin(message);
 }
 
@@ -300,7 +315,9 @@ async function startApp() {
     $('#mainnav').hidden = false;
 
     await loadReference();
-    go(navItems()[0][0]);
+    renderTicker();
+    refreshNotifications();
+    go('home');
 }
 
 async function loadReference() {
@@ -334,47 +351,295 @@ const reload = () => go(S.view, S.params);
    ===================================================================== */
 
 function renderLogin(message = '') {
+    $('#ticker').hidden = true;
     $('#view').innerHTML = `
-    <div class="login-grid" style="padding-top:10px">
-      <div class="stack">
-        ${card('How an application moves through the system', `<div class="card-body">
-          <ol class="steps">
-            <li><div><b>Registration and application.</b> The beneficiary is registered once with a hashed National ID, so nobody can be registered twice.</div></li>
-            <li><div><b>Eligibility scoring.</b> Scheme rules are applied the same way to every application. Failing a mandatory rule stops it.</div></li>
-            <li><div><b>Field verification.</b> A field officer visits the site and records GPS location and measured land.</div></li>
-            <li><div><b>District approval.</b> The district officer decides, and the amount is held from the district budget.</div></li>
-            <li><div><b>Finance sanction and staged release.</b> Money is released in instalments, each tied to verified proof of use.</div></li>
-          </ol></div>`, { ic: 'info' })}
-        ${alertBox('info', '<strong>Security notice.</strong> Every action is recorded with the officer’s name and time. Officers can only see applications from their own district. The officer who approves at district level cannot also sanction funds.', 'shield')}
-      </div>
+    <div class="login-grid">
+      <section class="hero">
+        <div>
+          <p class="count-line">5 steps from application to the last instalment</p>
+          <h1 style="margin-top:6px">Anudan<span class="s">Setu</span></h1>
+          <p style="margin-top:8px">Every subsidy application is scored by the same rules, verified on the ground, approved at two levels and paid in stages against proof of use. Every rupee and every decision is traceable.</p>
+        </div>
+        <div class="hero-steps" aria-hidden="true"><span>1</span><i></i><span>2</span><i></i><span>3</span><i></i><span>4</span><i></i><span>5</span></div>
+        <ol class="steps">
+          <li><span class="n">1</span><div><b>Registration.</b> One person, one record. National ID is hashed, so duplicates are blocked.</div></li>
+          <li><span class="n">2</span><div><b>Eligibility scoring.</b> Scheme rules applied identically to every application.</div></li>
+          <li><span class="n">3</span><div><b>Field verification.</b> GPS-tagged site visit; mismatches are flagged automatically.</div></li>
+          <li><span class="n">4</span><div><b>District approval and finance sanction.</b> Two different officers, budget held then committed.</div></li>
+          <li><span class="n">5</span><div><b>Staged release.</b> Instalments paid only after proof is verified; missed deadlines are flagged.</div></li>
+        </ol>
+      </section>
 
-      ${card('Officer login', `<div class="card-body">
-        <form id="login-form" class="form" novalidate>
-          <label><span class="req">Username</span><input name="username" autocomplete="username" required></label>
-          <label><span class="req">Password</span>
-            <span class="pw"><input name="password" type="password" autocomplete="current-password" required>
-            <button class="btn link sm" type="button" data-action="toggle-pw">Show</button></span>
-          </label>
-          <p class="form-error" id="login-error" role="alert">${esc(message)}</p>
-          <button class="btn primary block" type="submit">Sign in</button>
-          <p class="hint">Forgot your password? Contact your District Agriculture Office. Accounts are never created online.</p>
-        </form>
-        <details style="margin-top:16px">
-          <summary style="cursor:pointer;font-weight:600;color:var(--navy-800)">Demo accounts for evaluation</summary>
-          <p class="hint" style="margin-top:6px">All demo accounts use the password <code>Demo@1234</code>.</p>
-          <ul class="demo-users">
-            ${[['admin', 'State Administrator'], ['field1', 'Field Officer, Pune'], ['district1', 'District Officer, Pune'], ['finance1', 'Finance Approver, Pune'], ['district2', 'District Officer, Mumbai']]
+      <section class="login-card">
+        <div class="login-tabs" role="tablist" aria-label="Login options">
+          <button type="button" role="tab" data-login-tab="officer" aria-selected="true">${icon('shield')}Officer login</button>
+          <button type="button" role="tab" data-login-tab="citizen" aria-selected="false">${icon('search')}Track application</button>
+        </div>
+
+        <div id="lt-officer" class="login-panel" role="tabpanel">
+          <h2 id="login-title">Officer login</h2>
+          <form id="login-form" class="form" novalidate>
+            <label><span class="req">Username</span><input name="username" autocomplete="username" required></label>
+            <label><span class="req">Password</span>
+              <span class="pw"><input name="password" type="password" autocomplete="current-password" required>
+              <button class="btn link sm" type="button" data-action="toggle-pw">Show</button></span>
+            </label>
+            <p class="form-error" id="login-error" role="alert">${esc(message)}</p>
+            <button class="btn primary block" type="submit">Sign in securely</button>
+          </form>
+          <div class="trust">${icon('shield')}<span>Officers see only their own district. The officer who approves a file cannot also sanction its funds. Every action is logged.</span></div>
+          <p class="hint">Forgot your password or locked out? Contact your District Agriculture Office. Officer accounts are issued by the department and are never created online.</p>
+          <details>
+            <summary style="cursor:pointer;font-weight:600;color:var(--indigo-700)">Demo accounts for evaluation</summary>
+            <p class="hint" style="margin-top:6px">All demo accounts use the password <code>Demo@1234</code>.</p>
+            <ul class="demo-users">
+              ${[['admin', 'State Administrator'], ['field1', 'Field Officer, Pune'], ['district1', 'District Officer, Pune'], ['finance1', 'Finance Approver, Pune'], ['district2', 'District Officer, Mumbai']]
         .map(([u, r]) => `<li><span><strong>${u}</strong> ${esc(r)}</span><button class="btn sm" type="button" data-demo="${u}">Use</button></li>`).join('')}
-          </ul>
-        </details>
-      </div>`, { ic: 'shield' })}
+            </ul>
+          </details>
+        </div>
+
+        <div id="lt-citizen" class="login-panel" role="tabpanel" hidden>
+          <h2>Track your application</h2>
+          <p class="hint">No login needed. Enter the application number from your acknowledgement slip and the mobile number you registered with.</p>
+          <form id="track-form" class="form" novalidate>
+            <label><span class="req">Application number</span><input name="applicationNumber" required maxlength="30" placeholder="APP-2026-XXXXXXXX" autocomplete="off" style="text-transform:uppercase"></label>
+            <label><span class="req">Registered mobile number</span><input name="mobile" required inputmode="numeric" pattern="[0-9]{10}" maxlength="10" autocomplete="tel"></label>
+            <p class="form-error" data-error role="alert"></p>
+            <button class="btn primary block" type="submit">${icon('search')}Track status</button>
+          </form>
+          <div id="track-result"></div>
+        </div>
+      </section>
     </div>`;
     $('#login-form [name="username"]').focus();
+}
+
+function renderTrack(r) {
+    const installments = Array.from({ length: r.installmentsTotal }, (_, i) => ({ status: i < r.installmentsPaid ? 'PAID' : 'PLANNED' }));
+    const st = stageState({ status: r.status }, r.status === 'REJECTED' ? [{ toStatus: r.rejectedAfter || '' }] : [], installments);
+    $('#track-result').innerHTML = `
+    <div class="track-card">
+      <div class="track-top">
+        <div><p class="hint">Application No. <strong>${esc(r.applicationNumber)}</strong></p>
+          <h3>${esc(r.applicantName)}</h3>
+          <p class="hint">${esc(r.schemeName)}, ${esc(r.districtName)} district</p></div>
+        ${chip(r.status)}
+      </div>
+      <ol class="progress compact" aria-label="Application progress">
+        ${STAGES.map((x, i) => `<li class="${i <= st.done ? 'done' : i === st.current ? 'current' : i === st.stopped ? 'stopped' : ''}">${esc(x)}</li>`).join('')}
+      </ol>
+      <dl class="details">
+        <div><dt>Submitted on</dt><dd>${date(r.submittedAt)}</dd></div>
+        <div><dt>Last updated</dt><dd>${date(r.lastUpdatedAt)}</dd></div>
+        <div><dt>Amount applied</dt><dd>${money(r.amountRequested)}</dd></div>
+        <div><dt>Amount received</dt><dd>${money(r.amountDisbursed)}${r.installmentsTotal ? ` <span class="hint">(${r.installmentsPaid} of ${r.installmentsTotal} instalments)</span>` : ''}</dd></div>
+      </dl>
+      ${alertBox(r.status === 'REJECTED' || r.status === 'ON_HOLD' ? 'warn' : 'info', `<strong>What happens next:</strong> ${esc(r.nextStep)}`)}
+    </div>`;
 }
 
 /* =====================================================================
    Views
    ===================================================================== */
+
+/* ----- Home ----- */
+
+const TILE_INFO = {
+    visits: 'Site visits assigned to you',
+    review: 'Score, decide and verify proofs',
+    finance: 'Sanction district-approved files',
+    payments: 'Release cleared instalments',
+    applications: 'Search the full register',
+    register: 'Register and apply',
+    dashboard: 'Utilisation and compliance',
+};
+
+function schemeWindow(s) {
+    const parts = [];
+    if (s.minGrantAmount != null && s.maxGrantAmount != null) parts.push(`Grant ${money(s.minGrantAmount)} to ${money(s.maxGrantAmount)}`);
+    if (s.endDate) parts.push(`open till ${date(s.endDate)}`);
+    return parts.join(', ');
+}
+
+const isNewScheme = (s) => {
+    const t = s.createdAt || s.startDate;
+    return t ? (Date.now() - new Date(t).getTime()) < 30 * 864e5 : false;
+};
+
+function schemeCards() {
+    const open = S.schemes.filter((s) => !s.status || s.status === 'ACTIVE');
+    if (!open.length) return emptyState('No open schemes', 'Schemes appear here once the administrator activates them.', 'sprout');
+    const cta = has('FIELD_OFFICER') || has('DISTRICT_OFFICER') || has('ADMINISTRATOR')
+        ? (id) => `<button class="btn sm" type="button" data-go="register">Register applicant</button>`
+        : (id) => `<button class="btn sm" type="button" data-go="dashboard">View utilisation</button>`;
+    return `<div class="schemes">${open.map((s) => `
+    <article class="scheme-card">
+      <span class="ribbon">${icon('sprout')}</span>
+      <h3>${esc(s.name || s.code)}${isNewScheme(s) ? '<span class="new">NEW</span>' : ''}</h3>
+      ${schemeWindow(s) ? `<p class="line">${esc(schemeWindow(s))}</p>` : ''}
+      ${s.description ? `<p>${esc(s.description)}</p>` : ''}
+      <div class="facts">
+        ${s.code ? `<span>Code <b>${esc(s.code)}</b></span>` : ''}
+        ${s.totalBudget != null ? `<span>Outlay <b>${lakh(s.totalBudget)}</b></span>` : ''}
+        ${s.currentVersion != null ? `<span>Rules version <b>${esc(s.currentVersion)}</b></span>` : ''}
+      </div>
+      ${cta(s.id)}
+    </article>`).join('')}</div>`;
+}
+
+async function viewHome(el) {
+    const [apps, tasks] = await Promise.all([
+        api('/api/applications'),
+        has('FIELD_OFFICER') ? tryApi('/api/verification/tasks?status=PENDING') : Promise.resolve([]),
+    ]);
+    S.apps = apps;
+    const budgets = await districtBudgets(apps);
+    const sum = (k) => budgets.reduce((t, b) => t + Number(b[k]), 0);
+    const c = (...st) => apps.filter((a) => st.includes(a.status)).length;
+    const counts = {
+        visits: (tasks || []).length,
+        review: c('SUBMITTED', 'DISTRICT_REVIEW'),
+        finance: c('FINANCE_REVIEW'),
+        applications: 0, register: 0, dashboard: 0, payments: 0,
+    };
+
+    const hour = new Date().getHours();
+    const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+    const first = S.user.fullName.split(' ')[0];
+    const todo = has('FIELD_OFFICER') ? `${plural(counts.visits, 'site visit')} waiting`
+        : has('DISTRICT_OFFICER') ? `${plural(counts.review, 'file')} in your work queue`
+            : has('FINANCE_APPROVER') ? `${plural(counts.finance, 'file')} awaiting sanction`
+                : `${plural(apps.length, 'application')} across all districts`;
+
+    const recent = [...apps].sort((a, b) => new Date(b.submittedAt) - new Date(a.submittedAt)).slice(0, 5);
+
+    el.innerHTML = `
+    <section class="hello">
+      <h1>${greet}, ${esc(first)}</h1>
+      <p>${esc(ROLE_LABEL[ROLE_ORDER.find((r) => has(r))] || '')}, ${esc(S.user.districtId ? districtName(S.user.districtId) + ' district' : 'State level')}. You have <strong>${esc(todo)}</strong>.</p>
+      <p class="when">${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
+    </section>
+
+    <div class="kpis">
+      ${kpi({ ic: 'file', label: 'Applications', value: apps.length.toLocaleString('en-IN'), foot: scopeText() })}
+      ${kpi({ ic: 'check', label: 'Sanctioned', value: c('APPROVED'), tone: 'ok' })}
+      ${kpi({ ic: 'wallet', label: 'Funds disbursed', value: lakh(sum('disbursed')), tone: 'ok' })}
+      ${kpi({ ic: 'rupee', label: 'Budget available', value: lakh(sum('available')), tone: 'saffron', foot: `of ${lakh(sum('allocated'))} allocated` })}
+    </div>
+
+    <div class="section-title"><h2>Quick access</h2></div>
+    <div class="tiles">
+      ${navItems().filter(([k]) => k !== 'home').map(([k, label, ic]) => `
+        <button class="tile" type="button" data-go="${k}">
+          ${counts[k] ? `<span class="badge-n" aria-label="${counts[k]} pending">${counts[k]}</span>` : ''}
+          <span class="big-ic">${icon(ic)}</span>
+          <strong>${esc(label)}</strong>
+          <small>${esc(TILE_INFO[k] || '')}</small>
+        </button>`).join('')}
+    </div>
+
+    <div class="section-title"><h2>Open schemes</h2></div>
+    <div style="margin-bottom:22px">${schemeCards()}</div>
+
+    ${card('Recently submitted applications', table(
+        [{ label: 'S.No.', cls: 'sno' }, 'Application No.', 'Applicant', { label: 'Amount (₹)', cls: 'num' }, 'Submitted on', 'Status', { label: 'Action', cls: 'actions-cell' }],
+        recent.map((a, i) => `<tr>
+        <td class="sno">${i + 1}</td><td class="strong nowrap">${esc(a.applicationNumber)}</td>
+        <td>${esc(benName(a.beneficiaryId))}</td><td class="num">${money(a.amountRequested)}</td>
+        <td class="nowrap">${date(a.submittedAt)}</td><td>${chip(a.status)}</td>
+        <td class="actions-cell"><button class="btn sm" type="button" data-open="${a.id}" data-from="home">View file</button></td></tr>`).join(''),
+        'No applications yet.'), { ic: 'clock', tools: '<button class="btn quiet sm" type="button" data-go="applications">View all</button>' })}`;
+}
+
+/* =====================================================================
+   Notifications (bell + latest updates ticker)
+   ===================================================================== */
+
+const seenKey = () => `anudansetu.seen.${S.user?.username || ''}`;
+const getSeen = () => { try { return new Set(JSON.parse(localStorage.getItem(seenKey()) || '[]')); } catch { return new Set(); } };
+const setSeen = (set) => { try { localStorage.setItem(seenKey(), JSON.stringify([...set].slice(-200))); } catch { /* ignore */ } };
+S.notifs = [];
+
+async function buildNotifications() {
+    const items = [];
+    const open = S.schemes.filter((s) => !s.status || s.status === 'ACTIVE');
+    open.forEach((s) => items.push({
+        id: `scheme-${s.id}-v${s.currentVersion ?? ''}`, tone: 'saffron', ic: 'megaphone',
+        title: isNewScheme(s) ? `New scheme launched: ${s.name || s.code}` : `Scheme open: ${s.name || s.code}`,
+        text: schemeWindow(s) || 'Applications are being accepted.', when: s.createdAt || s.startDate, go: 'home',
+    }));
+
+    const apps = (await tryApi('/api/applications')) || [];
+    const c = (st) => apps.filter((a) => a.status === st).length;
+
+    if (has('FIELD_OFFICER')) {
+        const tasks = (await tryApi('/api/verification/tasks?status=PENDING')) || [];
+        const overdue = tasks.filter((t) => t.overdue).length;
+        if (tasks.length) items.push({ id: `visits-${tasks.length}`, tone: 'warn', ic: 'pin', title: `${plural(tasks.length, 'site visit')} assigned`, text: 'Open Field visits to file your reports.', go: 'visits' });
+        if (overdue) items.push({ id: `visits-overdue-${overdue}`, tone: 'bad', ic: 'alert', title: `${plural(overdue, 'visit')} overdue`, text: 'These are past their due date. Visit them first.', go: 'visits' });
+    }
+    if (has('DISTRICT_OFFICER')) {
+        if (c('DISTRICT_REVIEW')) items.push({ id: `decide-${c('DISTRICT_REVIEW')}`, tone: 'warn', ic: 'inbox', title: `${plural(c('DISTRICT_REVIEW'), 'file')} awaiting your decision`, text: 'Field verification is complete.', go: 'review' });
+        if (c('SUBMITTED')) items.push({ id: `score-${c('SUBMITTED')}`, tone: 'info', ic: 'plus', title: `${plural(c('SUBMITTED'), 'new application')} to score`, text: 'Run eligibility scoring to start verification.', go: 'review' });
+    }
+    if (has('FINANCE_APPROVER')) {
+        if (c('FINANCE_REVIEW')) items.push({ id: `sanction-${c('FINANCE_REVIEW')}`, tone: 'warn', ic: 'inbox', title: `${plural(c('FINANCE_REVIEW'), 'file')} awaiting sanction`, text: 'Approved by the District Officer.', go: 'finance' });
+    }
+    if (c('ON_HOLD') && (has('ADMINISTRATOR') || has('FINANCE_APPROVER'))) {
+        items.push({ id: `hold-${c('ON_HOLD')}`, tone: 'bad', ic: 'pause', title: `${plural(c('ON_HOLD'), 'application')} on hold`, text: 'District budget is insufficient. A budget decision is needed.', go: 'applications' });
+    }
+    if (has('ADMINISTRATOR') && open[0]) {
+        const d = await tryApi(`/api/analytics/schemes/${open[0].id}`);
+        (d?.alerts || []).forEach((a, i) => items.push({ id: `alert-${i}-${a}`, tone: 'bad', ic: 'alert', title: 'Compliance alert', text: a, go: 'dashboard' }));
+    }
+    return items;
+}
+
+function renderBell() {
+    const seen = getSeen();
+    const unread = S.notifs.filter((n) => !seen.has(n.id)).length;
+    const badge = $('#bell-count');
+    badge.hidden = unread === 0;
+    badge.textContent = unread > 9 ? '9+' : String(unread);
+    $('#bell').setAttribute('aria-label', unread ? `Notifications, ${unread} unread` : 'Notifications');
+
+    $('#notif-panel').innerHTML = `
+    <div class="notif-head"><h2>Notifications</h2>
+      ${S.notifs.length ? '<button class="btn link sm" type="button" data-action="mark-read">Mark all as read</button>' : ''}</div>
+    ${S.notifs.length ? `<ul class="notif-list">${S.notifs.map((n) => `
+      <li><button class="notif-item ${seen.has(n.id) ? '' : 'unread'}" type="button" data-notif="${esc(n.id)}" data-go-to="${n.go}">
+        <span class="ni ${n.tone}">${icon(n.ic)}</span>
+        <span><span class="t">${esc(n.title)}</span><br><span class="d">${esc(n.text)}</span>${n.when ? `<div class="w">${date(n.when)}</div>` : ''}</span>
+      </button></li>`).join('')}</ul>`
+        : '<p class="notif-empty">You are all caught up. New schemes and pending work will appear here.</p>'}`;
+}
+
+function renderTicker() {
+    const open = S.schemes.filter((s) => !s.status || s.status === 'ACTIVE');
+    const items = [
+        ...open.map((s) => `<span><b>${esc(isNewScheme(s) ? 'New scheme' : 'Open scheme')}:</b> ${esc(s.name || s.code)}${schemeWindow(s) ? `, ${esc(schemeWindow(s))}` : ''}</span>`),
+        '<span><b>Staged release:</b> instalments are paid only after proof of use is verified by the District Officer</span>',
+        '<span><b>Helpdesk:</b> contact your District Agriculture Office, Monday to Friday, 10:00 to 17:30</span>',
+    ];
+    $('#ticker-items').innerHTML = items.join('');
+    $('#ticker').hidden = false;
+}
+
+async function refreshNotifications() {
+    if (!S.user) return;
+    try {
+        S.notifs = await buildNotifications();
+        renderBell();
+    } catch { /* notifications are non-critical */ }
+}
+
+function toggleBell(force) {
+    const panel = $('#notif-panel');
+    const open = force ?? panel.hidden;
+    panel.hidden = !open;
+    $('#bell').setAttribute('aria-expanded', String(open));
+}
 
 /* ----- Applications register ----- */
 
@@ -633,8 +898,8 @@ function budgetBar(b) {
     </div>
     <div class="legend">
       <span><i style="background:var(--ok)"></i>Disbursed <b>${money(b.disbursed)}</b></span>
-      <span><i style="background:var(--navy-700)"></i>Sanctioned, not yet paid <b>${money(b.committed)}</b></span>
-      <span><i style="background:repeating-linear-gradient(135deg,#e08a00 0 3px,#ffc56b 3px 6px)"></i>Held for finance review <b>${money(b.reserved)}</b></span>
+      <span><i style="background:var(--indigo-700)"></i>Sanctioned, not yet paid <b>${money(b.committed)}</b></span>
+      <span><i style="background:repeating-linear-gradient(135deg,var(--saffron) 0 3px,#fbc08f 3px 6px)"></i>Held for finance review <b>${money(b.reserved)}</b></span>
       <span><i style="background:var(--muted-bg);border:1px solid var(--border)"></i>Available <b>${money(b.available)}</b></span>
     </div>
   </div>`;
@@ -671,7 +936,7 @@ async function viewFinance(el) {
     ${pageTitle('Pending financial sanction', `Applications approved by the District Officer in ${scopeText()}`)}
     <div class="kpis">
       ${kpi({ ic: 'inbox', label: 'Awaiting sanction', value: waiting.length, tone: waiting.length ? 'warn' : '', foot: `${money(waitingAmt)} requested` })}
-      ${kpi({ ic: 'rupee', label: 'Available budget', value: money(sum('available')), tone: 'ok', foot: `of ${money(sum('allocated'))} allocated` })}
+      ${kpi({ ic: 'rupee', label: 'Available budget', value: lakh(sum('available')), tone: 'ok', foot: `of ${lakh(sum('allocated'))} allocated` })}
       ${kpi({ ic: 'clock', label: 'Sanctioned, not yet paid', value: money(sum('committed')) })}
       ${kpi({ ic: 'wallet', label: 'Disbursed to date', value: money(sum('disbursed')), tone: 'ok' })}
     </div>
@@ -761,8 +1026,8 @@ async function viewDashboard(el) {
     ${crumbs([['dashboard', 'Dashboard']])}
     ${pageTitle(schemeName(sid), `Fund utilisation and compliance for ${has('ADMINISTRATOR') ? 'all districts' : scopeText()}`, picker + tools)}
     <div class="kpis">
-      ${kpi({ ic: 'rupee', label: 'Total allocated', value: money(d.totalAllocated), foot: `${plural(d.districts.length, 'district')}` })}
-      ${kpi({ ic: 'wallet', label: 'Disbursed', value: money(d.totalDisbursed), tone: 'ok', foot: `${Number(d.utilizationPercent)}% utilisation` })}
+      ${kpi({ ic: 'rupee', label: 'Total allocated', value: lakh(d.totalAllocated), foot: `${plural(d.districts.length, 'district')}` })}
+      ${kpi({ ic: 'wallet', label: 'Disbursed', value: lakh(d.totalDisbursed), tone: 'ok', foot: `${Number(d.utilizationPercent)}% utilisation` })}
       ${kpi({ ic: 'file', label: 'Applications', value: totalApps })}
       ${kpi({ ic: 'clock', label: 'Avg. time to sanction', value: d.avgApprovalDays == null ? '—' : `${Number(d.avgApprovalDays)} days`, foot: 'Submission to finance sanction' })}
       ${kpi({ ic: 'file', label: 'Proofs to verify', value: d.pendingProofReviews, tone: d.pendingProofReviews ? 'warn' : 'ok' })}
@@ -806,6 +1071,11 @@ async function viewRegister(el) {
     el.innerHTML = `
     ${crumbs([['register', 'New registration']])}
     ${pageTitle('New registration', 'Register a beneficiary once, then submit an application under a scheme')}
+    <ol class="dots" aria-label="Registration steps">
+      <li class="${preselect ? 'done' : 'on'}"><span>${preselect ? '✓' : '1'}</span>Beneficiary details</li>
+      <li class="${preselect ? 'on' : ''}"><span>2</span>Scheme application</li>
+      <li><span>3</span>Scoring and verification</li>
+    </ol>
     <div class="two-col">
       ${card('Step 1: Beneficiary registration', `<div class="card-body">
         <form id="ben-form" class="form" novalidate>
@@ -886,8 +1156,9 @@ async function viewFile(el, { id, from = 'applications', tab = 'overview' }) {
     const paid = S.file.installments.filter((i) => i.status === 'PAID').reduce((s, i) => s + Number(i.amount), 0);
 
     el.innerHTML = `
-    ${crumbs([[from, fromLabel], ['file', app.applicationNumber]])}
-    <div class="page-title">
+    ${crumbs(from === 'home' ? [['file', app.applicationNumber]] : [[from, fromLabel], ['file', app.applicationNumber]])}
+    <section class="file-hero">
+      <span class="corner">${icon('file')}</span>
       <div class="file-head">
         <div>
           <p class="ref">Application No. <strong>${esc(app.applicationNumber)}</strong></p>
@@ -895,16 +1166,15 @@ async function viewFile(el, { id, from = 'applications', tab = 'overview' }) {
           <div class="meta-line">${chip(app.status)}<span>${esc(schemeName(app.schemeId))}</span><span>${esc(districtName(app.districtId))}</span>
             ${report?.contradictsClaim ? '<span class="flag bad">Field mismatch</span>' : ''}</div>
         </div>
+        <div class="tools">
+          <button class="btn quiet sm" type="button" data-go="${from}">${icon('back')}Back</button>
+          <button class="btn quiet sm" type="button" data-action="print">${icon('print')}Print file</button>
+        </div>
       </div>
-      <div class="tools">
-        <button class="btn sm" type="button" data-go="${from}">${icon('back')}Back</button>
-        <button class="btn sm" type="button" data-action="print">${icon('print')}Print file</button>
-      </div>
-    </div>
-
-    <ol class="progress" aria-label="Application progress">
-      ${STAGES.map((s, i) => `<li class="${i <= st.done ? 'done' : i === st.current ? 'current' : i === st.stopped ? 'stopped' : ''}">${esc(s)}</li>`).join('')}
-    </ol>
+      <ol class="progress" aria-label="Application progress">
+        ${STAGES.map((s, i) => `<li class="${i <= st.done ? 'done' : i === st.current ? 'current' : i === st.stopped ? 'stopped' : ''}">${esc(s)}</li>`).join('')}
+      </ol>
+    </section>
 
     <div class="kpis">
       ${kpi({ ic: 'rupee', label: 'Amount requested', value: money(app.amountRequested) })}
@@ -915,7 +1185,7 @@ async function viewFile(el, { id, from = 'applications', tab = 'overview' }) {
 
     ${actionPanel(app)}
 
-    <div style="margin-top:18px">
+    <div class="tab-wrap">
       <div class="tabs" role="tablist">
         ${[['overview', 'Applicant and application'], ['eligibility', 'Eligibility'], ['field', 'Field verification'], ['payments', 'Disbursement'], ['audit', 'Audit trail']]
         .map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === S.tab}">${esc(l)}</button>`).join('')}
@@ -935,7 +1205,7 @@ function drawTab() {
 
 function actionPanel(app) {
     const reason = (ph) => `<label><span class="req">Remarks (recorded in the audit trail)</span><textarea name="comment" rows="3" maxlength="400" required placeholder="${esc(ph)}"></textarea></label>`;
-    const panel = (title, body) => `<section class="action-panel"><div class="card-head"><h2>${icon('alert')}${esc(title)}</h2></div><div class="card-body">${body}</div></section>`;
+    const panel = (title, body) => `<section class="action-panel"><div class="card-head"><div class="title"><h2>${icon('alert')}${esc(title)}</h2></div></div><div class="card-body">${body}</div></section>`;
 
     if (has('DISTRICT_OFFICER') && app.status === 'SUBMITTED') {
         return panel('Action required: eligibility scoring', `<p style="margin-bottom:12px">Apply the scheme rules to this application. If it passes, a field verification task is created automatically.</p>
@@ -1009,7 +1279,7 @@ function tabEligibility({ assessment: a }) {
     <td class="num">${c.type === 'KNOCKOUT' ? '—' : `${Number(c.pointsEarned)} / ${c.maxPoints}`}</td>
   </tr>`).join('');
     return `<div class="score-box">
-      <div class="score-ring" style="background:conic-gradient(var(--navy-700) ${score * 3.6}deg, var(--muted-bg) 0)"><span>${score}</span></div>
+      <div class="score-ring" style="background:conic-gradient(var(--indigo-700) ${score * 3.6}deg, var(--muted-bg) 0)"><span>${score}</span></div>
       <div><p><strong>${esc(ROUTING[a.routing] || a.routing)}</strong></p>
         <p class="hint">Scored on ${dateTime(a.assessedAt)} using scheme rules version ${a.schemeVersion}. ${a.knockoutPassed ? 'All mandatory conditions met.' : 'A mandatory condition was not met.'}</p></div>
     </div>
@@ -1026,7 +1296,7 @@ function tabField({ app, report: r }) {
         : alertBox('ok', 'The field finding matches the application.')}
     <div class="compare">
       <div><h4>Declared by applicant</h4><span class="big">${acres(claimed)}</span></div>
-      <div><h4>Measured by Field Officer</h4><span class="big ${differs ? 'differs' : ''}">${acres(r.verifiedLandAcres)}</span></div>
+      <div class="${differs ? 'differs-box' : ''}"><h4>Measured by Field Officer</h4><span class="big ${differs ? 'differs' : ''}">${acres(r.verifiedLandAcres)}</span></div>
     </div>
     <dl class="details">
       <div><dt>GPS location</dt><dd>${Number(r.gpsLatitude).toFixed(5)}, ${Number(r.gpsLongitude).toFixed(5)}
@@ -1118,6 +1388,7 @@ function tabAudit({ history, reviews }) {
 }
 
 const VIEWS = {
+    home: viewHome,
     applications: viewApplications,
     visits: viewVisits,
     report: viewReport,
@@ -1141,6 +1412,7 @@ async function busy(btn, fn) {
 async function refreshAfter(message) {
     toast(message, 'ok');
     await loadReference();
+    refreshNotifications();
     if (S.view === 'file') go('file', { ...S.params, tab: S.tab });
     else reload();
 }
@@ -1170,6 +1442,9 @@ async function handleSubmit(form, submitter) {
             const btn = form.querySelector('button[type="submit"]');
             await busy(btn, () => signIn(v.username.trim(), v.password));
             await startApp();
+        } else if (kind === 'track-form') {
+            const res = await busy(submitter, () => api('/api/public/track', { method: 'POST', body: { applicationNumber: v.applicationNumber.trim().toUpperCase(), mobile: v.mobile.trim() } }));
+            renderTrack(res);
         } else if (kind === 'review') {
             const decision = submitter?.value || 'APPROVE';
             const label = { APPROVE: 'Approve and forward to Finance', RETURN: 'Return for correction', REJECT: 'Reject application' }[decision];
@@ -1232,6 +1507,7 @@ async function handleSubmit(form, submitter) {
         }
     } catch (e) {
         if (e.message === 'Session ended') return;
+        if (kind === 'track-form') $('#track-result').innerHTML = '';
         if (kind === 'login-form') $('#login-error').textContent = e.message;
         else formError(form, e.message);
     }
@@ -1242,6 +1518,9 @@ async function handleAction(btn) {
     try {
         if (action === 'reload') {
             if (S.user) reload();
+        } else if (action === 'mark-read') {
+            setSeen(new Set([...getSeen(), ...S.notifs.map((n) => n.id)]));
+            renderBell();
         } else if (action === 'print') {
             window.print();
         } else if (action === 'toggle-pw') {
@@ -1314,13 +1593,35 @@ document.addEventListener('DOMContentLoaded', () => {
     $('#contrast').addEventListener('click', () => savePrefs({ ...prefs(), hc: !prefs().hc }));
     $('#sign-out').addEventListener('click', () => signOut('You have signed out.'));
 
+    $('#bell').addEventListener('click', (ev) => { ev.stopPropagation(); toggleBell(); });
+    document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') toggleBell(false); });
+
     document.addEventListener('click', (ev) => {
+        const item = ev.target.closest('[data-notif]');
+        if (item) {
+            setSeen(new Set([...getSeen(), item.dataset.notif]));
+            toggleBell(false);
+            renderBell();
+            go(item.dataset.goTo);
+            return;
+        }
+        if (!ev.target.closest('#notif-panel') && !$('#notif-panel').hidden) toggleBell(false);
+
         const demo = ev.target.closest('[data-demo]');
         if (demo) {
             const f = $('#login-form');
             f.elements.username.value = demo.dataset.demo;
             f.elements.password.value = 'Demo@1234';
             f.querySelector('button[type="submit"]').focus();
+            return;
+        }
+        const lt = ev.target.closest('[data-login-tab]');
+        if (lt) {
+            const which = lt.dataset.loginTab;
+            document.querySelectorAll('[data-login-tab]').forEach((b) => b.setAttribute('aria-selected', String(b === lt)));
+            $('#lt-officer').hidden = which !== 'officer';
+            $('#lt-citizen').hidden = which !== 'citizen';
+            $(which === 'officer' ? '#login-form [name="username"]' : '#track-form [name="applicationNumber"]').focus();
             return;
         }
         const tabBtn = ev.target.closest('.tabs [data-tab]');
