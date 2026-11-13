@@ -26,12 +26,16 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // Public
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/public/track").permitAll() // Public: citizen tracking
+                        .requestMatchers(HttpMethod.POST, "/api/public/track").permitAll()
+
+                        // External systems: protected by API key inside IntegrationController       // NEW
+                        .requestMatchers("/api/integration/**").permitAll()                           // NEW
 
                         // Intake
                         .requestMatchers(HttpMethod.POST, "/api/beneficiaries").hasAnyRole(FIELD, DISTRICT, ADMIN, BENEFICIARY)
                         .requestMatchers(HttpMethod.POST, "/api/applications").hasAnyRole(FIELD, DISTRICT, ADMIN, BENEFICIARY)
                         .requestMatchers(HttpMethod.POST, "/api/applications/*/score").hasAnyRole(DISTRICT, ADMIN)
+                        .requestMatchers(HttpMethod.POST, "/api/applications/*/documents").hasAnyRole(FIELD, DISTRICT, ADMIN, BENEFICIARY) // NEW
 
                         // Field verification
                         .requestMatchers("/api/verification/**").hasRole(FIELD)
@@ -48,7 +52,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/compliance/submissions/*/verify").hasRole(DISTRICT)
                         .requestMatchers(HttpMethod.POST, "/api/compliance/check-overdue").hasRole(ADMIN)
 
-                        // Scheme setup and budgets
+                        // Scheme setup, rules, lifecycle and budgets
                         .requestMatchers(HttpMethod.POST, "/api/schemes/**").hasRole(ADMIN)
 
                         // Analytics
