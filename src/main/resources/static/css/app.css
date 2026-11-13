@@ -512,3 +512,24 @@ dl.details dd { margin: 3px 0 0; font-weight: 600; color: var(--ink); }
 .progress.compact li { font-size: 0.66rem; padding-top: 32px; }
 .progress.compact li::before { width: 24px; height: 24px; font-size: 0.72rem; }
 .progress.compact li::after { top: 11px; }
+
+/* ---------- Scheme rules ---------- */
+.plan-bar { display: flex; height: 34px; border-radius: var(--r-sm); overflow: hidden; margin-bottom: 12px; }
+.plan-bar span { color: #fff; font-weight: 700; font-size: 0.82rem; display: grid; place-items: center; min-width: 36px; }
+.plan-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; font-size: 0.88rem; }
+.plan-list li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.plan-list i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.rule-table td { vertical-align: top; }
+.rule-table input, .rule-table select { padding: 7px 9px; font-size: 0.85rem; min-width: 110px; }
+.rule-table td:nth-child(2) input { min-width: 190px; }
+.cat-checks { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.cat-checks label.check { font-size: 0.82rem; }
+.total-pill { font-weight: 700; font-size: 0.85rem; padding: 5px 14px; border-radius: 999px; }
+.total-pill.ok { background: var(--ok-bg); color: var(--ok); }
+.total-pill.bad { background: var(--bad-bg); color: var(--bad); }
+.rule-table td:nth-child(4) select { min-width: 200px; }
+.rule-table td:nth-child(5) select { min-width: 230px; }
+.rule-table td:nth-child(6) input { max-width: 150px; }
+.cat-checks { display: grid; grid-template-columns: repeat(2, auto); gap: 4px 14px; justify-content: start; }
+.cat-checks label.check { display: inline-flex; align-items: center; gap: 6px; }
+.cat-checks label.check input { margin-top: 0; }

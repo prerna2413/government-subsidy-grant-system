@@ -52,6 +52,7 @@ const NAV = {
     ADMINISTRATOR: [
         ['home', 'Home', 'home'],
         ['dashboard', 'Dashboard', 'chart'],
+        ['rules', 'Scheme rules', 'sliders'],
         ['applications', 'Applications', 'file'],
         ['register', 'New registration', 'plus'],
     ],
@@ -120,6 +121,8 @@ const ICONS = {
     search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
     bell: '<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
     megaphone: '<path d="M3 11v3a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/>',
+    sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+    trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
     sprout: '<path d="M12 21v-9"/><path d="M12 12C12 8 9 5 4 5c0 4 3 7 8 7z"/><path d="M12 10c0-3 2.5-6 8-6 0 4-3 6-8 6z"/>',
 };
 const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
@@ -453,6 +456,7 @@ const TILE_INFO = {
     applications: 'Search the full register',
     register: 'Register and apply',
     dashboard: 'Utilisation and compliance',
+    rules: 'Eligibility and instalment rules',
 };
 
 function schemeWindow(s) {
@@ -1387,8 +1391,226 @@ function tabAudit({ history, reviews }) {
   </div>`;
 }
 
+
+/* =====================================================================
+   Scheme rules (admin): versioned eligibility + instalment configuration
+   ===================================================================== */
+
+const RULE_FIELDS = {
+    annualIncome: { label: 'Annual family income (₹)', kind: 'number' },
+    landAreaAcres: { label: 'Land owned (acres)', kind: 'number' },
+    amountRequested: { label: 'Amount requested (₹)', kind: 'number' },
+    category: { label: 'Social category', kind: 'category' },
+    firstTime: { label: 'First-time applicant', kind: 'flag' },
+};
+const KNOCKOUT_OPS = { LT: 'is less than', LTE: 'is at most', GT: 'is more than', GTE: 'is at least' };
+const WEIGHTED_OPS = { LOWER_BETTER: 'lower is better (zero points at)', HIGHER_BETTER: 'higher is better (full points at)' };
+const CATEGORY_LIST = ['GENERAL', 'OBC', 'SC', 'ST'];
+
+const RULE_TEMPLATE = () => ({
+    criteria: [
+        { name: 'Annual income below 2.5 lakh', type: 'KNOCKOUT', field: 'annualIncome', operator: 'LT', value: 250000, categories: [], maxPoints: null },
+        { name: 'Land ownership 2 acres or more', type: 'KNOCKOUT', field: 'landAreaAcres', operator: 'GTE', value: 2, categories: [], maxPoints: null },
+        { name: 'Income level', type: 'WEIGHTED', field: 'annualIncome', operator: 'LOWER_BETTER', value: 250000, categories: [], maxPoints: 40 },
+        { name: 'Land size', type: 'WEIGHTED', field: 'landAreaAcres', operator: 'HIGHER_BETTER', value: 5, categories: [], maxPoints: 30 },
+        { name: 'Category SC/ST priority', type: 'WEIGHTED', field: 'category', operator: 'IN', value: null, categories: ['SC', 'ST'], maxPoints: 20 },
+        { name: 'First-time applicant', type: 'WEIGHTED', field: 'firstTime', operator: 'IS_TRUE', value: null, categories: [], maxPoints: 10 },
+    ],
+    instalments: [
+        { percentage: 40, releaseCondition: 'ON_APPROVAL' },
+        { percentage: 30, releaseCondition: 'ON_PROOF_VERIFIED' },
+        { percentage: 30, releaseCondition: 'ON_UTILIZATION_CERT' },
+    ],
+});
+
+function defaultOp(field, type) {
+    const kind = RULE_FIELDS[field].kind;
+    if (kind === 'category') return 'IN';
+    if (kind === 'flag') return 'IS_TRUE';
+    return type === 'WEIGHTED' ? 'LOWER_BETTER' : 'LT';
+}
+
+async function viewRules(el, params) {
+    if (!S.schemes.length) { el.innerHTML = `${crumbs([['rules', 'Scheme rules']])}${emptyState('No schemes', 'Create a scheme first.')}`; return; }
+    const sid = params.scheme || S.rulesScheme || S.schemes[0].id;
+    S.rulesScheme = sid;
+    const q = params.version ? `?version=${params.version}` : '';
+    const r = await api(`/api/schemes/${sid}/rules${q}`);
+    const isCurrent = r.version === r.currentVersion;
+    const weightedTotal = r.criteria.filter((c) => c.type === 'WEIGHTED').reduce((t, c) => t + (c.maxPoints || 0), 0);
+
+    const schemePick = S.schemes.length > 1
+        ? `<label style="min-width:200px">Scheme<select id="rules-scheme">${S.schemes.map((s) => `<option value="${s.id}" ${s.id === sid ? 'selected' : ''}>${esc(s.name || s.code)}</option>`).join('')}</select></label>` : '';
+    const versionPick = `<label style="min-width:160px">Version<select id="rules-version">${r.versions.map((v) => `<option value="${v}" ${v === r.version ? 'selected' : ''}>Version ${v}${v === r.currentVersion ? ' (current)' : ''}</option>`).join('')}</select></label>`;
+
+    const critRows = r.criteria.map((c, i) => `<tr>
+    <td class="sno">${i + 1}</td>
+    <td class="strong">${esc(c.name)}</td>
+    <td>${c.type === 'KNOCKOUT' ? '<span class="chip bad">Mandatory</span>' : '<span class="chip info">Weighted</span>'}</td>
+    <td>${esc(c.description || c.name)}</td>
+    <td class="num">${c.type === 'WEIGHTED' ? c.maxPoints : '—'}</td>
+  </tr>`).join('');
+
+    el.innerHTML = `
+    ${crumbs([['rules', 'Scheme rules']])}
+    ${pageTitle('Scheme rules', `${esc(schemeName(sid))}: eligibility scoring and instalment plan`, schemePick + versionPick)}
+    <div class="kpis">
+      ${kpi({ ic: 'sliders', label: isCurrent ? 'Current version' : 'Viewing version', value: `v${r.version}`, tone: isCurrent ? 'ok' : 'warn', foot: isCurrent ? 'Used for new applications' : `Current is v${r.currentVersion}` })}
+      ${kpi({ ic: 'file', label: 'Applications on this version', value: r.applicationsOnVersion, foot: 'Scored with these exact rules' })}
+      ${kpi({ ic: 'alert', label: 'Mandatory rules', value: r.criteria.filter((c) => c.type === 'KNOCKOUT').length, foot: 'Failing any one rejects' })}
+      ${kpi({ ic: 'chart', label: 'Weighted points', value: `${weightedTotal} / 100`, tone: weightedTotal === 100 ? 'ok' : 'bad' })}
+    </div>
+    ${alertBox('info', '<strong>Rules are versioned.</strong> Publishing changes creates a new version. Applications already submitted keep the version they were scored with, so every past decision can be explained. Fast-track threshold: 75 points.', 'shield')}
+    <div class="stack" style="margin-top:20px">
+      ${card(`Eligibility rules, version ${r.version}`, table(
+            [{ label: 'S.No.', cls: 'sno' }, 'Rule', 'Type', 'Condition', { label: 'Max points', cls: 'num' }],
+            critRows, 'No eligibility rules defined for this version.'),
+        { ic: 'sliders', tools: isCurrent ? `<button class="btn primary sm" type="button" data-action="rules-edit">${icon('plus')}Create new version</button>` : '' })}
+      ${card(`Instalment plan, version ${r.version}`, `<div class="card-body">${r.instalments.length ? instalmentBar(r.instalments) : emptyState('No instalment plan', 'Finance cannot sanction until a plan is defined.', 'wallet')}</div>`, { ic: 'wallet' })}
+      <div id="rules-editor"></div>
+    </div>`;
+
+    $('#rules-version').addEventListener('change', (e) => go('rules', { scheme: sid, version: Number(e.target.value) }));
+    const sp = $('#rules-scheme');
+    if (sp) sp.addEventListener('change', (e) => go('rules', { scheme: Number(e.target.value) }));
+}
+
+function instalmentBar(list) {
+    const colors = ['var(--indigo-700)', 'var(--saffron)', 'var(--ok)', 'var(--indigo-500)', '#b45309'];
+    return `<div class="plan-bar">${list.map((x, i) => `<span style="width:${Number(x.percentage)}%;background:${colors[i % colors.length]}">${Number(x.percentage)}%</span>`).join('')}</div>
+    <ol class="plan-list">${list.map((x, i) => `<li><i style="background:${colors[i % colors.length]}"></i><strong>Instalment ${x.installmentNo || i + 1}: ${Number(x.percentage)}%</strong> <span class="hint">${esc(CONDITION[x.releaseCondition] || x.releaseCondition)}</span></li>`).join('')}</ol>`;
+}
+
+function openRuleEditor() {
+    S.ruleDraft = RULE_TEMPLATE();
+    drawRuleEditor();
+    $('#rules-editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function drawRuleEditor() {
+    const d = S.ruleDraft;
+    const wTotal = d.criteria.filter((c) => c.type === 'WEIGHTED').reduce((t, c) => t + (Number(c.maxPoints) || 0), 0);
+    const iTotal = d.instalments.reduce((t, x) => t + (Number(x.percentage) || 0), 0);
+
+    const critRows = d.criteria.map((c, i) => {
+        const kind = RULE_FIELDS[c.field].kind;
+        const ops = kind === 'number' ? (c.type === 'WEIGHTED' ? WEIGHTED_OPS : KNOCKOUT_OPS) : null;
+        const valueCell = kind === 'number'
+            ? `<input type="number" min="0" step="any" value="${c.value ?? ''}" data-r="${i}" data-k="value" aria-label="Value for ${esc(c.name)}">`
+            : kind === 'category'
+                ? `<div class="cat-checks">${CATEGORY_LIST.map((cat) => `<label class="check"><input type="checkbox" data-r="${i}" data-cat="${cat}" ${c.categories.includes(cat) ? 'checked' : ''}>${cat}</label>`).join('')}</div>`
+                : '<span class="hint">Yes</span>';
+        return `<tr>
+      <td class="sno">${i + 1}</td>
+      <td><input value="${esc(c.name)}" maxlength="100" data-r="${i}" data-k="name" aria-label="Rule name"></td>
+      <td><select data-r="${i}" data-k="type"><option value="KNOCKOUT" ${c.type === 'KNOCKOUT' ? 'selected' : ''}>Mandatory</option><option value="WEIGHTED" ${c.type === 'WEIGHTED' ? 'selected' : ''}>Weighted</option></select></td>
+      <td><select data-r="${i}" data-k="field">${Object.entries(RULE_FIELDS).map(([k, f]) => `<option value="${k}" ${c.field === k ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select></td>
+      <td>${ops ? `<select data-r="${i}" data-k="operator">${Object.entries(ops).map(([k, l]) => `<option value="${k}" ${c.operator === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>` : `<span class="hint">${kind === 'category' ? 'is one of' : 'is true'}</span>`}</td>
+      <td>${valueCell}</td>
+      <td class="num">${c.type === 'WEIGHTED' ? `<input type="number" min="1" max="100" step="1" value="${c.maxPoints ?? ''}" data-r="${i}" data-k="maxPoints" style="width:80px" aria-label="Points">` : '—'}</td>
+      <td class="actions-cell"><button class="btn danger sm" type="button" data-action="rule-del" data-r="${i}" aria-label="Remove rule">${icon('trash')}</button></td>
+    </tr>`;
+    }).join('');
+
+    const instRows = d.instalments.map((x, i) => `<tr>
+    <td class="sno">${i + 1}</td>
+    <td><input type="number" min="1" max="100" step="0.01" value="${x.percentage}" data-i="${i}" data-k="percentage" style="width:110px" aria-label="Percentage"></td>
+    <td><select data-i="${i}" data-k="releaseCondition">${Object.entries(CONDITION).map(([k, l]) => `<option value="${k}" ${x.releaseCondition === k ? 'selected' : ''} ${k === 'ON_APPROVAL' && i > 0 ? 'disabled' : ''}>${esc(l)}</option>`).join('')}</select></td>
+    <td class="actions-cell">${d.instalments.length > 1 ? `<button class="btn danger sm" type="button" data-action="inst-del" data-i="${i}" aria-label="Remove instalment">${icon('trash')}</button>` : ''}</td>
+  </tr>`).join('');
+
+    $('#rules-editor').innerHTML = card('Create a new rules version', `
+    <div class="card-body stack">
+      ${alertBox('warn', 'The form starts from the standard template. Change values, add or remove rules, then publish. Nothing changes until you publish.')}
+      <div>
+        <h3 style="margin-bottom:8px">Eligibility rules</h3>
+        <div class="table-wrap"><table class="data rule-table">
+          <thead><tr><th class="sno">S.No.</th><th>Rule name</th><th>Type</th><th>Field</th><th>Condition</th><th>Value</th><th class="num">Points</th><th></th></tr></thead>
+          <tbody>${critRows}</tbody>
+        </table></div>
+        <div class="form-actions" style="justify-content:space-between;align-items:center;margin-top:10px">
+          <button class="btn sm" type="button" data-action="rule-add">${icon('plus')}Add rule</button>
+          <span class="total-pill ${wTotal === 100 ? 'ok' : 'bad'}">Weighted points: ${wTotal} / 100</span>
+        </div>
+      </div>
+      <div>
+        <h3 style="margin-bottom:8px">Instalment plan</h3>
+        <div class="table-wrap"><table class="data">
+          <thead><tr><th class="sno">No.</th><th>Share (%)</th><th>Released</th><th></th></tr></thead>
+          <tbody>${instRows}</tbody>
+        </table></div>
+        <div class="form-actions" style="justify-content:space-between;align-items:center;margin-top:10px">
+          ${d.instalments.length < 5 ? `<button class="btn sm" type="button" data-action="inst-add">${icon('plus')}Add instalment</button>` : '<span class="hint">Maximum 5 instalments.</span>'}
+          <span class="total-pill ${Math.abs(iTotal - 100) < 0.001 ? 'ok' : 'bad'}">Total: ${Math.round(iTotal * 100) / 100}%</span>
+        </div>
+      </div>
+      <p class="form-error" id="rules-error"></p>
+      <div class="form-actions">
+        <button class="btn primary" type="button" data-action="rules-publish">${icon('check')}Publish new version</button>
+        <button class="btn quiet" type="button" data-action="rules-cancel">Cancel</button>
+      </div>
+    </div>`, { ic: 'plus' });
+}
+
+function onRuleInput(t) {
+    const d = S.ruleDraft;
+    if (!d) return;
+    if (t.dataset.cat) {
+        const c = d.criteria[Number(t.dataset.r)];
+        c.categories = t.checked ? [...new Set([...c.categories, t.dataset.cat])] : c.categories.filter((x) => x !== t.dataset.cat);
+        return;
+    }
+    if (t.dataset.r !== undefined) {
+        const c = d.criteria[Number(t.dataset.r)];
+        const k = t.dataset.k;
+        c[k] = ['value', 'maxPoints'].includes(k) ? (t.value === '' ? null : Number(t.value)) : t.value;
+        if (k === 'type' || k === 'field') {
+            c.operator = defaultOp(c.field, c.type);
+            if (c.type === 'WEIGHTED' && !c.maxPoints) c.maxPoints = 10;
+            if (c.type === 'KNOCKOUT') c.maxPoints = null;
+            drawRuleEditor();
+        } else if (k === 'maxPoints') {
+            drawRuleEditor();
+            const again = document.querySelector(`[data-r="${t.dataset.r}"][data-k="maxPoints"]`);
+            if (again) { again.focus(); again.setSelectionRange?.(again.value.length, again.value.length); }
+        }
+        return;
+    }
+    if (t.dataset.i !== undefined) {
+        const x = d.instalments[Number(t.dataset.i)];
+        x[t.dataset.k] = t.dataset.k === 'percentage' ? Number(t.value) : t.value;
+        if (t.dataset.k === 'percentage') {
+            drawRuleEditor();
+            const again = document.querySelector(`[data-i="${t.dataset.i}"][data-k="percentage"]`);
+            if (again) again.focus();
+        }
+    }
+}
+
+async function publishRules(btn) {
+    const d = S.ruleDraft;
+    const err = $('#rules-error');
+    err.textContent = '';
+    const ok = await confirmBox({
+        title: 'Publish a new rules version?',
+        body: 'New applications will be scored and paid using these rules. Applications already submitted keep their current version. This is recorded under your name.',
+        confirmText: 'Publish',
+    });
+    if (!ok) return;
+    try {
+        const res = await busy(btn, () => api(`/api/schemes/${S.rulesScheme}/rules`, { method: 'POST', body: d }));
+        S.ruleDraft = null;
+        await loadReference();
+        toast(`Version ${res.version} published. New applications will use it.`, 'ok');
+        go('rules', { scheme: S.rulesScheme });
+    } catch (e) {
+        if (e.message !== 'Session ended') { err.textContent = e.message; err.scrollIntoView({ block: 'nearest' }); }
+    }
+}
+
 const VIEWS = {
     home: viewHome,
+    rules: viewRules,
     applications: viewApplications,
     visits: viewVisits,
     report: viewReport,
@@ -1518,6 +1740,25 @@ async function handleAction(btn) {
     try {
         if (action === 'reload') {
             if (S.user) reload();
+        } else if (action === 'rules-edit') {
+            openRuleEditor();
+        } else if (action === 'rules-cancel') {
+            S.ruleDraft = null;
+            $('#rules-editor').innerHTML = '';
+        } else if (action === 'rules-publish') {
+            await publishRules(btn);
+        } else if (action === 'rule-add') {
+            S.ruleDraft.criteria.push({ name: 'New rule', type: 'WEIGHTED', field: 'annualIncome', operator: 'LOWER_BETTER', value: 100000, categories: [], maxPoints: 10 });
+            drawRuleEditor();
+        } else if (action === 'rule-del') {
+            S.ruleDraft.criteria.splice(Number(btn.dataset.r), 1);
+            drawRuleEditor();
+        } else if (action === 'inst-add') {
+            S.ruleDraft.instalments.push({ percentage: 10, releaseCondition: 'ON_PROOF_VERIFIED' });
+            drawRuleEditor();
+        } else if (action === 'inst-del') {
+            S.ruleDraft.instalments.splice(Number(btn.dataset.i), 1);
+            drawRuleEditor();
         } else if (action === 'mark-read') {
             setSeen(new Set([...getSeen(), ...S.notifs.map((n) => n.id)]));
             renderBell();
@@ -1632,6 +1873,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (opener) { go('file', { id: Number(opener.dataset.open), from: opener.dataset.from || S.view, tab: opener.dataset.tab || 'overview' }); return; }
         const nav = ev.target.closest('[data-go]');
         if (nav) { go(nav.dataset.go, nav.dataset.task ? { task: Number(nav.dataset.task) } : {}); }
+    });
+
+    document.addEventListener('change', (ev) => {
+        if (ev.target.closest('#rules-editor')) onRuleInput(ev.target);
     });
 
     document.addEventListener('submit', (ev) => {
